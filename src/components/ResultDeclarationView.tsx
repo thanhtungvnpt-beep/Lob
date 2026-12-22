@@ -26,7 +26,14 @@ interface ResultDeclarationViewProps {
   onSubmitDeclaration: (entry: Omit<ResultDeclaration, 'id' | 'status'>) => void;
   onVerifyDeclaration: (id: string) => void;
   onCreateTimeStudy: (stationId: string, operationId: string, notes: string) => void;
-  onAddObservation: (studyId: string, seconds: number, operatorCount: number, isAbnormal: boolean, abnormalReason?: string) => void;
+  onAddObservation: (
+    studyId: string,
+    seconds: number,
+    operatorCount: number,
+    isAbnormal: boolean,
+    abnormalReason?: string,
+    breakdown?: { manualSeconds?: number; machineSeconds?: number; waitSeconds?: number }
+  ) => void;
   onToggleAbnormal: (studyId: string, obsId: string, reason?: string) => void;
   onAddAttachment: (studyId: string, name: string, kind: 'video' | 'document' | 'photo', sizeLabel: string) => void;
   onTransitionStatus: (studyId: string, nextStatus: TimeStudyStatus, comment: string) => void;

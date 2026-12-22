@@ -7,6 +7,7 @@ import {
   Info,
   Menu,
   RotateCcw,
+  Smartphone,
 } from 'lucide-react';
 import {
   Factory,
@@ -42,6 +43,7 @@ interface TopBarProps {
   onNotificationNavigate: (tab: ModuleTab) => void;
   onResetDemoData: () => void;
   onOpenMobileMenu: () => void;
+  onOpenMobileField: () => void;
   dataSource: 'Demo' | 'Production';
 }
 
@@ -53,6 +55,7 @@ const TAB_TITLES: Record<ModuleTab, { title: string; subtitle: string }> = {
   balance: { title: 'YAMAZUMI & BALANCE CHARTS', subtitle: 'So sánh biểu đồ cân bằng & độ nhạy Takt Time' },
   declaration: { title: 'RESULT DECLARATION & TIME STUDY', subtitle: 'Khai báo sản lượng ca & phê duyệt CT chuẩn' },
   'ai-camera': { title: 'AI CAMERA TIME STUDY', subtitle: 'Phase 2A: Phân tích video thao tác công nhân & tạo bản đo nháp' },
+  mobile: { title: 'FIELD IE MOBILE', subtitle: 'Phân hệ đo bấm giờ & quay video hiện trường cho kỹ sư IE' },
   timestudy: { title: 'TIME STUDY WORKFLOW', subtitle: 'Ghi nhận quan sát CT & quy trình duyệt đa cấp' },
   config: { title: 'LINE CONFIGURATION', subtitle: 'Cấu hình mục tiêu sản xuất, trạm, công đoạn & thiết bị' },
   optimization: { title: 'MANPOWER OPTIMIZATION', subtitle: 'Phân tích & mô phỏng kịch bản điều phối nhân lực' },
@@ -83,6 +86,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onNotificationNavigate,
   onResetDemoData,
   onOpenMobileMenu,
+  onOpenMobileField,
   dataSource,
 }) => {
   const [notifOpen, setNotifOpen] = useState(false);
@@ -149,6 +153,16 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenMobileField}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#0F766E] hover:bg-[#0D9488] text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+            title="Mở chế độ đo bấm giờ & quay video hiện trường"
+          >
+            <Smartphone className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden sm:inline">Đo Mobile</span>
+          </button>
+
           <input
             type="date"
             value={selectedDate}

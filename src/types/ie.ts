@@ -166,6 +166,9 @@ export interface TimeStudyObservation {
   id: string;
   index: number;
   observedSeconds: number;
+  manualSeconds?: number; // H/T: thao tác người
+  machineSeconds?: number; // M/CT: thời gian máy tự chạy
+  waitSeconds?: number; // W/T: thời gian chờ/di chuyển
   operatorCount: number;
   isAbnormal: boolean;
   abnormalReason?: string;
@@ -321,16 +324,50 @@ export type ModuleTab =
   | 'balance'
   | 'declaration'
   | 'ai-camera'
+  | 'mobile'
   | 'config'
   | 'timestudy'
   | 'optimization'
   | 'improvements';
+
+export interface FieldDraftSession {
+  id: string;
+  kind: 'stopwatch' | 'video';
+  lineId: string;
+  lineCode: string;
+  stationId: string;
+  stationCode: string;
+  operationId: string;
+  opCode: string;
+  operationName: string;
+  operatorCount: number;
+  currentStandardCT: number;
+  taktTime: number;
+  laps: Array<{
+    id: string;
+    seconds: number;
+    manualSeconds?: number;
+    machineSeconds?: number;
+    waitSeconds?: number;
+    isAbnormal: boolean;
+    abnormalReason?: string;
+    timestamp: string;
+  }>;
+  videoName?: string;
+  videoSizeLabel?: string;
+  notes: string;
+  createdAt: string;
+}
 
 export interface AiCycleDetection {
   index: number;
   startSecond: number;
   endSecond: number;
   durationSeconds: number;
+  manualSeconds?: number;
+  machineSeconds?: number;
+  waitSeconds?: number;
+  isMachineBottleneck?: boolean;
   isAbnormal: boolean;
   abnormalReason: string;
   phaseBreakdown: string;

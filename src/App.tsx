@@ -19,6 +19,7 @@ import { HomeView, GroupOverviewView } from './components/OverviewAndHomeViews';
 import { BalanceChartsView } from './components/BalanceChartsView';
 import { ResultDeclarationView } from './components/ResultDeclarationView';
 import { AiCameraStudyView } from './components/AiCameraStudyView';
+import { MobileFieldApp } from './components/MobileFieldApp';
 import { dataService, WorkspaceStore } from './services/dataService';
 import {
   AiCycleDetection,
@@ -774,7 +775,8 @@ export default function App() {
     seconds: number,
     operatorCount: number,
     isAbnormal: boolean,
-    abnormalReason?: string
+    abnormalReason?: string,
+    breakdown?: { manualSeconds?: number; machineSeconds?: number; waitSeconds?: number }
   ) => {
     setStore((prev) => ({
       ...prev,
@@ -788,6 +790,9 @@ export default function App() {
                   id: `obs-${Date.now()}`,
                   index: ts.observations.length + 1,
                   observedSeconds: seconds,
+                  manualSeconds: breakdown?.manualSeconds,
+                  machineSeconds: breakdown?.machineSeconds,
+                  waitSeconds: breakdown?.waitSeconds,
                   operatorCount,
                   isAbnormal,
                   abnormalReason,
@@ -832,6 +837,9 @@ export default function App() {
         id: `obs-ai-${Date.now()}-${idx}`,
         index: idx + 1,
         observedSeconds: c.durationSeconds,
+        manualSeconds: c.manualSeconds,
+        machineSeconds: c.machineSeconds,
+        waitSeconds: c.waitSeconds,
         operatorCount: st.operatorCount,
         isAbnormal: c.isAbnormal,
         abnormalReason: c.abnormalReason || (c.isAbnormal ? 'Đánh dấu bất thường từ AI video' : undefined),
@@ -882,6 +890,108 @@ export default function App() {
 
     setActiveTab('timestudy');
     showToast(`Đã tạo bản Time Study nháp (${params.cycles.length} chu kỳ từ video) để duyệt.`);
+  };
+
+  // Mobile Field IE: Save stopwatch or mobile video observations straight into Time Study
+  const handleCreateTimeStudyFromField = (params: {
+    lineId: string;
+    stationId: string;
+    operationId: string;
+    operatorCount: number;
+    observations: Array<{
+      observedSeconds: number;
+      manualSeconds?: number;
+      machineSeconds?: number;
+      waitSeconds?: number;
+      isAbnormal: boolean;
+      abnormalReason?: string;
+      timestamp: string;
+    }>;
+    notes: string;
+    sourceLabel: string;
+    videoName?: string;
+    videoSizeLabel?: string;
+    submitImmediately?: boolean;
+  }) => {
+    const targetLine = store.lines.find((l) => l.id === params.lineId);
+    const st = targetLine?.stations.find((s) => s.id === params.stationId);
+    const op = st?.operations.find((o) => o.id === params.operationId);
+    if (!targetLine || !st || !op) return;
+    const now = dataService.formatTimestamp();
+    const studyId = `ts-mob-${Date.now()}`;
+    const initialStatus: TimeStudyStatus = params.submitImmediately ? 'Submitted' : 'Draft';
+    const study: TimeStudy = {
+      id: studyId,
+      lineId: targetLine.id,
+      stationId: st.id,
+      operationId: op.id,
+      opCode: op.opCode,
+      operationName: op.name,
+      currentStandardCT: op.standardCT,
+      proposedRevision: op.revision + 1,
+      operatorCount: params.operatorCount,
+      observedBy: `${currentUser.name} (${params.sourceLabel})`,
+      observedDate: selectedDate,
+      status: initialStatus,
+      notes: params.notes,
+      observations: params.observations.map((obs, idx) => ({
+        id: `obs-mob-${Date.now()}-${idx}`,
+        index: idx + 1,
+        observedSeconds: obs.observedSeconds,
+        manualSeconds: obs.manualSeconds,
+        machineSeconds: obs.machineSeconds,
+        waitSeconds: obs.waitSeconds,
+        operatorCount: params.operatorCount,
+        isAbnormal: obs.isAbnormal,
+        abnormalReason: obs.abnormalReason,
+        timestamp: obs.timestamp,
+      })),
+      attachments: params.videoName
+        ? [
+            {
+              id: `att-mob-${Date.now()}`,
+              name: params.videoName,
+              kind: 'video',
+              sizeLabel: params.videoSizeLabel || '—',
+              uploadedAt: selectedDate,
+            },
+          ]
+        : [],
+      approvalHistory: [
+        {
+          id: `ah-mob-${Date.now()}`,
+          entityType: 'TimeStudy',
+          entityId: studyId,
+          fromStatus: params.sourceLabel,
+          toStatus: initialStatus,
+          actorName: currentUser.name,
+          actorRole: currentUser.role,
+          comment: `Recorded ${params.observations.length} observation(s) via ${params.sourceLabel}.`,
+          timestamp: now,
+        },
+      ],
+    };
+
+    setStore((prev) => ({
+      ...prev,
+      timeStudies: [study, ...prev.timeStudies],
+      auditLogs: [
+        ...prev.auditLogs,
+        dataService.createAuditEntry({
+          lineId: targetLine.id,
+          entityType: 'TimeStudy',
+          entityId: op.opCode,
+          action: `${params.sourceLabel} Created`,
+          field: 'observations',
+          previousValue: `${op.standardCT}s (Rev ${op.revision})`,
+          newValue: `${params.observations.length} sample(s) (${initialStatus})`,
+          user: currentUser.name,
+          role: currentUser.role,
+        }),
+      ],
+    }));
+
+    showToast(`Đã đẩy ${params.observations.length} mẫu đo ${op.opCode} vào Time Study (${initialStatus}).`);
   };
 
   const handleToggleAbnormal = (studyId: string, obsId: string, reason?: string) => {
@@ -1126,6 +1236,32 @@ export default function App() {
     showToast('Đã khôi phục dữ liệu demo 7 Vendor / 70 Line.');
   };
 
+  if (activeTab === 'mobile') {
+    return (
+      <>
+        <MobileFieldApp
+          vendors={store.vendors}
+          lines={store.lines}
+          activeLine={activeLine}
+          timeStudies={store.timeStudies}
+          currentRole={currentUser.role}
+          currentUserName={currentUser.name}
+          selectedDate={selectedDate}
+          onSelectLine={handleSelectLine}
+          onExitMobile={() => setActiveTab('lob')}
+          onOpenDesktopTimeStudy={() => setActiveTab('timestudy')}
+          onCreateTimeStudyFromField={handleCreateTimeStudyFromField}
+          onShowToast={showToast}
+        />
+        {toast && (
+          <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white text-xs font-medium px-4 py-2.5 rounded-xl shadow-lg max-w-[90vw] text-center">
+            {toast}
+          </div>
+        )}
+      </>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-[#F4F6F9] text-slate-900 flex">
       {/* Left Navigation Sidebar */}
@@ -1175,6 +1311,7 @@ export default function App() {
           onNotificationNavigate={(tab) => setActiveTab(tab)}
           onResetDemoData={handleResetDemo}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
+          onOpenMobileField={() => setActiveTab('mobile')}
           dataSource={activeLine.dataSource}
         />
 

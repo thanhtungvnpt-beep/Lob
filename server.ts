@@ -114,18 +114,24 @@ async function startServer() {
       const safeOps = Number.isFinite(Number(operatorCount)) ? Number(operatorCount) : 1;
       const safeNotes = String(notes || '').slice(0, 400);
 
-      const systemInstruction = `You are a Senior Industrial Engineer (IE) specializing in MTM / Time Study and video-based cycle time analysis for electronics manufacturing lines.
-Analyze the provided workstation video (or frame) carefully and detect distinct repeatable work cycles performed by the operator(s).
+      const systemInstruction = `You are a Senior Industrial Engineer (IE) specializing in MTM / Man-Machine Chart Time Study and video-based cycle time analysis for electronics manufacturing lines.
+Analyze the provided workstation video (or frame) carefully and detect distinct repeatable work cycles performed by the operator(s) and machine(s).
 Rules:
 1. Measure realistic startSecond and endSecond timestamps strictly within the clip duration; ensure durationSeconds = round(endSecond - startSecond, 2).
-2. Identify abnormal cycles (fumbles, dropped parts, feeder jams, waiting for material, tool re-gripping, distractions) with isAbnormal=true and a concise Vietnamese abnormalReason.
-3. For normal cycles set isAbnormal=false and abnormalReason="".
-4. Summarize sub-motions in phaseBreakdown (e.g., "Lấy phôi -> Đặt jig -> Bắt vít -> Chuyển trạm").
-5. Provide honest confidence (0.0 to 1.0) reflecting lighting, camera angle, and occlusion. Note any occlusion or visibility issues in videoQualityNotes.
-6. Return all descriptive text in concise, natural Vietnamese suitable for manufacturing IE engineers.
-7. Only report what is genuinely visible in the media; if the clip shows only one image/frame or unclear activity, state that clearly in videoQualityNotes and provide conservative estimates with lower confidence.`;
+2. For EVERY cycle, separate total durationSeconds into Man-Machine elements:
+   - manualSeconds (H/T): time the operator actively handles parts, loads/unloads jig, tightens manually, or inspects.
+   - machineSeconds (M/CT): time the machine/equipment/press/tester/auto-screwdriver runs autonomously (even if operator waits or prepares next part). If fully manual with no machine cycle, set machineSeconds = 0.
+   - waitSeconds (W/T): idle waiting or walking time (operator waiting for machine finish, or waiting for upstream material).
+   - Ensure manualSeconds + machineSeconds + waitSeconds approximately equals durationSeconds (for strictly sequential steps), or explain overlap in phaseBreakdown.
+   - Set isMachineBottleneck=true when machineSeconds >= manualSeconds and machine run time limits throughput.
+3. Identify abnormal cycles (fumbles, dropped parts, feeder jams, waiting for material, tool re-gripping, distractions) with isAbnormal=true and a concise Vietnamese abnormalReason.
+4. For normal cycles set isAbnormal=false and abnormalReason="".
+5. Summarize sub-motions in phaseBreakdown clearly tagging H/T and M/CT (e.g., "Người gá phôi 4s -> Máy ép tự động 9s -> Người tháo kiểm 3s").
+6. Provide honest confidence (0.0 to 1.0) reflecting lighting, camera angle, and occlusion. Note any occlusion or visibility issues in videoQualityNotes.
+7. Return all descriptive text in concise, natural Vietnamese suitable for manufacturing IE engineers.
+8. Only report what is genuinely visible in the media; if the clip shows only one image/frame or unclear activity, state that clearly in videoQualityNotes and provide conservative estimates with lower confidence.`;
 
-      const promptText = `Thông tin trạm cần đo Time Study:
+      const promptText = `Thông tin trạm cần đo Time Study (Biểu đồ Người – Máy):
 - Trạm: ${safeStation}
 - Công đoạn: ${safeOpCode} — ${safeOpName}
 - Số công nhân quan sát: ${safeOps}
@@ -133,7 +139,7 @@ Rules:
 - Takt Time mục tiêu: ${safeTakt.toFixed(1)}s
 ${safeNotes ? `- Ghi chú từ kỹ sư IE: ${safeNotes}` : ''}
 
-Hãy nhận diện từng chu kỳ thao tác (startSecond → endSecond), tách thao tác phụ, đánh dấu chu kỳ bất thường, nêu lãng phí quan sát được và đề xuất cải tiến IE.`;
+Hãy nhận diện từng chu kỳ (startSecond → endSecond), tách riêng thời gian THAO TÁC NGƯỜI (manualSeconds), thời gian MÁY TỰ CHẠY (machineSeconds) và thời gian CHỜ/DI CHUYỂN (waitSeconds), xác định chu kỳ có bị giới hạn bởi máy hay không (isMachineBottleneck), đánh dấu chu kỳ bất thường, nêu lãng phí và đề xuất cải tiến IE.`;
 
       const interaction = await ai.interactions.create({
         model: MODEL_NAME,
@@ -173,6 +179,10 @@ Hãy nhận diện từng chu kỳ thao tác (startSecond → endSecond), tách 
                     startSecond: { type: 'number' },
                     endSecond: { type: 'number' },
                     durationSeconds: { type: 'number' },
+                    manualSeconds: { type: 'number' },
+                    machineSeconds: { type: 'number' },
+                    waitSeconds: { type: 'number' },
+                    isMachineBottleneck: { type: 'boolean' },
                     isAbnormal: { type: 'boolean' },
                     abnormalReason: { type: 'string' },
                     phaseBreakdown: { type: 'string' },
@@ -183,6 +193,10 @@ Hãy nhận diện từng chu kỳ thao tác (startSecond → endSecond), tách 
                     'startSecond',
                     'endSecond',
                     'durationSeconds',
+                    'manualSeconds',
+                    'machineSeconds',
+                    'waitSeconds',
+                    'isMachineBottleneck',
                     'isAbnormal',
                     'abnormalReason',
                     'phaseBreakdown',
@@ -228,11 +242,22 @@ Hãy nhận diện từng chu kỳ thao tác (startSecond → endSecond), tách 
               Number.isFinite(rawDur) && rawDur > 0
                 ? Math.round(rawDur * 100) / 100
                 : Math.round((end - start) * 100) / 100;
+            const manual = Math.max(0, Math.round((Number(c.manualSeconds) || 0) * 100) / 100);
+            const machine = Math.max(0, Math.round((Number(c.machineSeconds) || 0) * 100) / 100);
+            const wait = Math.max(0, Math.round((Number(c.waitSeconds) || 0) * 100) / 100);
+            const isMachineBn =
+              typeof c.isMachineBottleneck === 'boolean'
+                ? c.isMachineBottleneck
+                : machine > manual && machine > 0;
             return {
               index: Number.isInteger(c.index) ? Number(c.index) : idx + 1,
               startSecond: Math.round(start * 10) / 10,
               endSecond: Math.round(end * 10) / 10,
               durationSeconds: duration,
+              manualSeconds: manual,
+              machineSeconds: machine,
+              waitSeconds: wait,
+              isMachineBottleneck: isMachineBn,
               isAbnormal: Boolean(c.isAbnormal),
               abnormalReason: String(c.abnormalReason || ''),
               phaseBreakdown: String(c.phaseBreakdown || 'Quan sát thao tác chuẩn'),

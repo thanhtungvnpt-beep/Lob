@@ -31,7 +31,14 @@ interface TimeStudyModuleProps {
   currentRole: UserRole;
   currentUserName: string;
   onCreateTimeStudy: (stationId: string, operationId: string, notes: string) => void;
-  onAddObservation: (studyId: string, seconds: number, operatorCount: number, isAbnormal: boolean, abnormalReason?: string) => void;
+  onAddObservation: (
+    studyId: string,
+    seconds: number,
+    operatorCount: number,
+    isAbnormal: boolean,
+    abnormalReason?: string,
+    breakdown?: { manualSeconds?: number; machineSeconds?: number; waitSeconds?: number }
+  ) => void;
   onToggleAbnormal: (studyId: string, obsId: string, reason?: string) => void;
   onAddAttachment: (studyId: string, name: string, kind: 'video' | 'document' | 'photo', sizeLabel: string) => void;
   onTransitionStatus: (studyId: string, nextStatus: TimeStudyStatus, comment: string) => void;
@@ -65,6 +72,9 @@ export const TimeStudyModule: React.FC<TimeStudyModuleProps> = ({
 
   // Observation inputs
   const [obsInput, setObsInput] = useState('18.2');
+  const [obsManual, setObsManual] = useState('');
+  const [obsMachine, setObsMachine] = useState('');
+  const [obsWait, setObsWait] = useState('');
   const [obsAbnormal, setObsAbnormal] = useState(false);
   const [obsReason, setObsReason] = useState('');
   const [workflowComment, setWorkflowComment] = useState('');
@@ -404,6 +414,40 @@ export const TimeStudyModule: React.FC<TimeStudyModuleProps> = ({
                 <StatCell label="Std Deviation" value={`±${stats.stdDev.toFixed(2)}s`} />
               </div>
 
+              {stats.hasBreakdown && (
+                <div className="px-5 py-2.5 border-b border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-4 font-mono tabular-nums">
+                    <span>
+                      <strong className="text-[#0F766E]">Người (H/T):</strong>{' '}
+                      {stats.avgManual.toFixed(2)}s
+                    </span>
+                    <span>
+                      <strong className="text-blue-700">Máy (M/CT):</strong>{' '}
+                      {stats.avgMachine.toFixed(2)}s
+                    </span>
+                    <span>
+                      <strong className="text-amber-700">Chờ (W/T):</strong>{' '}
+                      {stats.avgWait.toFixed(2)}s
+                    </span>
+                  </div>
+                  <span
+                    className={`text-[11px] font-semibold ${
+                      stats.primaryConstraint === 'machine'
+                        ? 'text-blue-700'
+                        : stats.primaryConstraint === 'manual'
+                        ? 'text-[#0F766E]'
+                        : 'text-slate-600'
+                    }`}
+                  >
+                    {stats.primaryConstraint === 'machine'
+                      ? 'Giới hạn bởi Máy (cần tăng máy/jig)'
+                      : stats.primaryConstraint === 'manual'
+                      ? 'Giới hạn bởi Người (có thể tách thao tác)'
+                      : 'Cân bằng Người – Máy'}
+                  </span>
+                </div>
+              )}
+
               <div className="p-5 space-y-5">
                 {/* Stopwatch + Manual Observation Entry */}
                 {selectedStudy.status === 'Draft' && (
@@ -449,41 +493,94 @@ export const TimeStudyModule: React.FC<TimeStudyModuleProps> = ({
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end pt-2 border-t border-slate-200">
-                      <div className="sm:col-span-3">
-                        <label className="text-[10px] font-semibold text-slate-600">Observed Time (s)</label>
+                      <div className="sm:col-span-2">
+                        <label className="text-[10px] font-semibold text-slate-600">Tổng CT (s)</label>
                         <input
                           type="number"
                           step="0.1"
                           min={0.1}
                           value={obsInput}
                           onChange={(e) => setObsInput(e.target.value)}
-                          className="mt-0.5 w-full text-xs font-mono bg-white border border-slate-300 rounded px-2.5 py-1.5"
+                          className="mt-0.5 w-full text-xs font-mono bg-white border border-slate-300 rounded px-2 py-1.5"
                         />
                       </div>
-                      <div className="sm:col-span-5">
-                        <label className="text-[10px] font-semibold text-slate-600">Abnormal Reason (optional)</label>
+                      <div className="sm:col-span-2">
+                        <label className="text-[10px] font-semibold text-[#0F766E]">Người (s)</label>
+                        <input
+                          type="number"
+                          step="0.1"
+                          min={0}
+                          placeholder="H/T"
+                          value={obsManual}
+                          onChange={(e) => setObsManual(e.target.value)}
+                          className="mt-0.5 w-full text-xs font-mono bg-white border border-teal-200 rounded px-2 py-1.5"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="text-[10px] font-semibold text-blue-700">Máy (s)</label>
+                        <input
+                          type="number"
+                          step="0.1"
+                          min={0}
+                          placeholder="M/CT"
+                          value={obsMachine}
+                          onChange={(e) => setObsMachine(e.target.value)}
+                          className="mt-0.5 w-full text-xs font-mono bg-white border border-blue-200 rounded px-2 py-1.5"
+                        />
+                      </div>
+                      <div className="sm:col-span-1">
+                        <label className="text-[10px] font-semibold text-amber-700">Chờ</label>
+                        <input
+                          type="number"
+                          step="0.1"
+                          min={0}
+                          placeholder="W/T"
+                          value={obsWait}
+                          onChange={(e) => setObsWait(e.target.value)}
+                          className="mt-0.5 w-full text-xs font-mono bg-white border border-amber-200 rounded px-2 py-1.5"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="text-[10px] font-semibold text-slate-600">Ghi chú bất thường</label>
                         <input
                           value={obsReason}
                           onChange={(e) => setObsReason(e.target.value)}
-                          placeholder="e.g. Feeder jam, dropped screw"
-                          className="mt-0.5 w-full text-xs bg-white border border-slate-300 rounded px-2.5 py-1.5"
+                          placeholder="Lý do..."
+                          className="mt-0.5 w-full text-xs bg-white border border-slate-300 rounded px-2 py-1.5"
                         />
                       </div>
-                      <label className="sm:col-span-2 flex items-center gap-1.5 text-xs text-slate-700 pb-1.5">
+                      <label className="sm:col-span-1 flex items-center gap-1 text-[11px] text-slate-700 pb-1.5">
                         <input
                           type="checkbox"
                           checked={obsAbnormal}
                           onChange={(e) => setObsAbnormal(e.target.checked)}
                         />
-                        Abnormal
+                        NG
                       </label>
                       <button
                         type="button"
                         onClick={() => {
                           const val = parseFloat(obsInput);
                           if (!Number.isFinite(val) || val <= 0) return;
-                          onAddObservation(selectedStudy.id, val, selectedStudy.operatorCount, obsAbnormal, obsReason);
+                          const hasMm = obsManual !== '' || obsMachine !== '' || obsWait !== '';
+                          onAddObservation(
+                            selectedStudy.id,
+                            val,
+                            selectedStudy.operatorCount,
+                            obsAbnormal,
+                            obsReason,
+                            hasMm
+                              ? {
+                                  manualSeconds: parseFloat(obsManual) || 0,
+                                  machineSeconds: parseFloat(obsMachine) || 0,
+                                  waitSeconds: parseFloat(obsWait) || 0,
+                                }
+                              : undefined
+                          );
                           setObsReason('');
+                          setObsManual('');
+                          setObsMachine('');
+                          setObsWait('');
                           setObsAbnormal(false);
                         }}
                         className="sm:col-span-2 px-3 py-1.5 rounded bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
@@ -506,13 +603,19 @@ export const TimeStudyModule: React.FC<TimeStudyModuleProps> = ({
                           <th className="py-2 px-3">#</th>
                           <th className="py-2 px-3">Timestamp</th>
                           <th className="py-2 px-3 text-right">Observed CT</th>
+                          <th className="py-2 px-3 text-right">Người / Máy / Chờ</th>
                           <th className="py-2 px-3 text-right">Ops</th>
                           <th className="py-2 px-3">Condition / Abnormal Note</th>
                           <th className="py-2 px-3 text-right">Flag</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                        {selectedStudy.observations.map((obs) => (
+                        {selectedStudy.observations.map((obs) => {
+                          const hasMm =
+                            obs.manualSeconds !== undefined ||
+                            obs.machineSeconds !== undefined ||
+                            obs.waitSeconds !== undefined;
+                          return (
                           <tr
                             key={obs.id}
                             className={obs.isAbnormal ? 'bg-red-50/50' : ''}
@@ -525,6 +628,19 @@ export const TimeStudyModule: React.FC<TimeStudyModuleProps> = ({
                               }`}
                             >
                               {obs.observedSeconds.toFixed(2)}s
+                            </td>
+                            <td className="py-2 px-3 text-right font-mono text-[11px] tabular-nums whitespace-nowrap">
+                              {hasMm ? (
+                                <>
+                                  <span className="text-[#0F766E]">{(obs.manualSeconds || 0).toFixed(1)}</span>
+                                  <span className="text-slate-300"> / </span>
+                                  <span className="text-blue-700">{(obs.machineSeconds || 0).toFixed(1)}</span>
+                                  <span className="text-slate-300"> / </span>
+                                  <span className="text-amber-700">{(obs.waitSeconds || 0).toFixed(1)}</span>
+                                </>
+                              ) : (
+                                <span className="text-slate-400">—</span>
+                              )}
                             </td>
                             <td className="py-2 px-3 text-right font-mono text-slate-600">{obs.operatorCount}</td>
                             <td className="py-2 px-3 text-[11px] text-slate-600">
@@ -552,7 +668,8 @@ export const TimeStudyModule: React.FC<TimeStudyModuleProps> = ({
                               </button>
                             </td>
                           </tr>
-                        ))}
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>

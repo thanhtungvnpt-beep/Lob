@@ -1,0 +1,20 @@
+{
+  "id": "/",
+  "name": "VENDOR 360° Field IE",
+  "short_name": "VENDOR360",
+  "description": "Phân hệ đo Time Study hiện trường, quay video thao tác và phân tích cân bằng chuyền LOB cho kỹ sư IE.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#0F766E",
+  "background_color": "#F4F6F9",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

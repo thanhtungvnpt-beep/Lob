@@ -529,19 +529,57 @@ export function calculateTimeStudyStats(observations: TimeStudyObservation[]) {
       min: 0,
       max: 0,
       stdDev: 0,
+      hasBreakdown: false,
+      avgManual: 0,
+      avgMachine: 0,
+      avgWait: 0,
+      primaryConstraint: 'none' as 'none' | 'manual' | 'machine' | 'balanced',
     };
   }
   const allTimes = observations.map((o) => o.observedSeconds);
-  const validTimes = observations
-    .filter((o) => !o.isAbnormal)
-    .map((o) => o.observedSeconds);
-  const active = validTimes.length > 0 ? validTimes : allTimes;
+  const validObs = observations.filter((o) => !o.isAbnormal);
+  const activeObs = validObs.length > 0 ? validObs : observations;
+  const validTimes = validObs.map((o) => o.observedSeconds);
+  const active = activeObs.map((o) => o.observedSeconds);
 
   const sumAll = allTimes.reduce((a, b) => a + b, 0);
   const sumActive = active.reduce((a, b) => a + b, 0);
   const mean = sumActive / active.length;
   const variance =
     active.reduce((acc, t) => acc + (t - mean) * (t - mean), 0) / active.length;
+
+  const breakdownObs = activeObs.filter(
+    (o) =>
+      o.manualSeconds !== undefined ||
+      o.machineSeconds !== undefined ||
+      o.waitSeconds !== undefined
+  );
+  const hasBreakdown = breakdownObs.length > 0;
+  const avgManual = hasBreakdown
+    ? round2(
+        breakdownObs.reduce((s, o) => s + (o.manualSeconds || 0), 0) /
+          breakdownObs.length
+      )
+    : 0;
+  const avgMachine = hasBreakdown
+    ? round2(
+        breakdownObs.reduce((s, o) => s + (o.machineSeconds || 0), 0) /
+          breakdownObs.length
+      )
+    : 0;
+  const avgWait = hasBreakdown
+    ? round2(
+        breakdownObs.reduce((s, o) => s + (o.waitSeconds || 0), 0) /
+          breakdownObs.length
+      )
+    : 0;
+  const primaryConstraint: 'none' | 'manual' | 'machine' | 'balanced' = !hasBreakdown
+    ? 'none'
+    : avgMachine > avgManual + 0.5
+    ? 'machine'
+    : avgManual > avgMachine + 0.5
+    ? 'manual'
+    : 'balanced';
 
   return {
     count: observations.length,
@@ -552,6 +590,11 @@ export function calculateTimeStudyStats(observations: TimeStudyObservation[]) {
     min: round2(Math.min(...active)),
     max: round2(Math.max(...active)),
     stdDev: round2(Math.sqrt(variance)),
+    hasBreakdown,
+    avgManual,
+    avgMachine,
+    avgWait,
+    primaryConstraint,
   };
 }
 

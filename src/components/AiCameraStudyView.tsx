@@ -289,13 +289,35 @@ export const AiCameraStudyView: React.FC<AiCameraStudyViewProps> = ({
       active.length > 0
         ? active.reduce((sum, c) => sum + c.durationSeconds, 0) / active.length
         : 0;
+    const avgManual =
+      active.length > 0
+        ? active.reduce((sum, c) => sum + (c.manualSeconds || 0), 0) / active.length
+        : 0;
+    const avgMachine =
+      active.length > 0
+        ? active.reduce((sum, c) => sum + (c.machineSeconds || 0), 0) / active.length
+        : 0;
+    const avgWait =
+      active.length > 0
+        ? active.reduce((sum, c) => sum + (c.waitSeconds || 0), 0) / active.length
+        : 0;
     const abnormalCount = editedCycles.filter((c) => c.isAbnormal).length;
     const std = selectedOperation?.standardCT || 0;
+    const constraint =
+      avgMachine > avgManual + 0.5
+        ? 'machine'
+        : avgManual > avgMachine + 0.5
+        ? 'manual'
+        : 'balanced';
     return {
       total: editedCycles.length,
       validCount: valid.length,
       abnormalCount,
       avgCT: Math.round(avg * 100) / 100,
+      avgManual: Math.round(avgManual * 100) / 100,
+      avgMachine: Math.round(avgMachine * 100) / 100,
+      avgWait: Math.round(avgWait * 100) / 100,
+      constraint,
       deltaVsStd: Math.round((avg - std) * 100) / 100,
     };
   }, [editedCycles, selectedOperation]);
@@ -669,6 +691,68 @@ export const AiCameraStudyView: React.FC<AiCameraStudyViewProps> = ({
               </div>
 
               <div className="p-5 space-y-5">
+                {/* Man-Machine Summary Bar */}
+                {editedCycles.length > 0 && (
+                  <div className="rounded-md bg-slate-50 border border-slate-200 p-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="font-bold text-slate-900">
+                        Tách Người – Máy (Biểu đồ Man-Machine)
+                      </span>
+                      <span
+                        className={`text-[11px] font-semibold ${
+                          cycleStats.constraint === 'machine'
+                            ? 'text-blue-700'
+                            : cycleStats.constraint === 'manual'
+                            ? 'text-[#0F766E]'
+                            : 'text-slate-600'
+                        }`}
+                      >
+                        {cycleStats.constraint === 'machine'
+                          ? 'Nghẽn chính: Do Máy (M/CT) — tăng máy/jig để giảm CT'
+                          : cycleStats.constraint === 'manual'
+                          ? 'Nghẽn chính: Do Người (H/T) — tách thao tác hoặc thêm người'
+                          : 'Tương đương Người – Máy'}
+                      </span>
+                    </div>
+                    {(() => {
+                      const sum = Math.max(
+                        0.01,
+                        cycleStats.avgManual + cycleStats.avgMachine + cycleStats.avgWait
+                      );
+                      return (
+                        <div className="h-3 rounded-full overflow-hidden flex bg-slate-200">
+                          <div
+                            className="bg-[#0F766E]"
+                            style={{ width: `${(cycleStats.avgManual / sum) * 100}%` }}
+                          />
+                          <div
+                            className="bg-blue-600"
+                            style={{ width: `${(cycleStats.avgMachine / sum) * 100}%` }}
+                          />
+                          <div
+                            className="bg-amber-400"
+                            style={{ width: `${(cycleStats.avgWait / sum) * 100}%` }}
+                          />
+                        </div>
+                      );
+                    })()}
+                    <div className="flex flex-wrap gap-4 text-[11px] font-mono tabular-nums">
+                      <span>
+                        <strong className="text-[#0F766E]">TB Người (H/T):</strong>{' '}
+                        {cycleStats.avgManual.toFixed(2)}s
+                      </span>
+                      <span>
+                        <strong className="text-blue-700">TB Máy (M/CT):</strong>{' '}
+                        {cycleStats.avgMachine.toFixed(2)}s
+                      </span>
+                      <span>
+                        <strong className="text-amber-700">TB Chờ (W/T):</strong>{' '}
+                        {cycleStats.avgWait.toFixed(2)}s
+                      </span>
+                    </div>
+                  </div>
+                )}
+
                 {/* Interactive Cycle Timeline Bar */}
                 {editedCycles.length > 0 && !isImagePreview && (
                   <div className="space-y-1.5">
@@ -710,11 +794,13 @@ export const AiCameraStudyView: React.FC<AiCameraStudyViewProps> = ({
                       <thead>
                         <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-semibold text-slate-600">
                           <th className="py-2 px-3">#</th>
-                          <th className="py-2 px-2">Khoảng thời gian</th>
-                          <th className="py-2 px-2 text-right">CT (giây)</th>
-                          <th className="py-2 px-2">Thao tác phụ / Ghi chú</th>
-                          <th className="py-2 px-2 text-right">Độ tin cậy</th>
-                          <th className="py-2 px-3 text-center">Bất thường</th>
+                          <th className="py-2 px-2">Khoảng</th>
+                          <th className="py-2 px-2 text-right">Tổng (s)</th>
+                          <th className="py-2 px-2 text-right text-[#0F766E]">Người (s)</th>
+                          <th className="py-2 px-2 text-right text-blue-700">Máy (s)</th>
+                          <th className="py-2 px-2 text-right text-amber-700">Chờ (s)</th>
+                          <th className="py-2 px-2">Thao tác phụ</th>
+                          <th className="py-2 px-3 text-center">NG</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -732,7 +818,7 @@ export const AiCameraStudyView: React.FC<AiCameraStudyViewProps> = ({
                                 onClick={() => seekToSecond(c.startSecond)}
                                 className="text-blue-700 hover:underline"
                               >
-                                {c.startSecond.toFixed(1)}s → {c.endSecond.toFixed(1)}s
+                                {c.startSecond.toFixed(1)}→{c.endSecond.toFixed(1)}s
                               </button>
                             </td>
                             <td className="py-2 px-2 text-right">
@@ -749,10 +835,61 @@ export const AiCameraStudyView: React.FC<AiCameraStudyViewProps> = ({
                                     )
                                   );
                                 }}
-                                className="w-16 text-right font-mono font-bold border border-slate-200 rounded px-1.5 py-0.5 tabular-nums bg-white"
+                                className="w-14 text-right font-mono font-bold border border-slate-200 rounded px-1 py-0.5 tabular-nums bg-white"
                               />
                             </td>
-                            <td className="py-2 px-2 text-[11px] text-slate-700 max-w-[240px]">
+                            <td className="py-2 px-2 text-right">
+                              <input
+                                type="number"
+                                step="0.1"
+                                min={0}
+                                value={c.manualSeconds ?? 0}
+                                onChange={(e) => {
+                                  const nextVal = Math.max(0, parseFloat(e.target.value) || 0);
+                                  setEditedCycles((prev) =>
+                                    prev.map((item, i) =>
+                                      i === idx ? { ...item, manualSeconds: nextVal } : item
+                                    )
+                                  );
+                                }}
+                                className="w-14 text-right font-mono border border-teal-200 rounded px-1 py-0.5 tabular-nums bg-teal-50/40"
+                              />
+                            </td>
+                            <td className="py-2 px-2 text-right">
+                              <input
+                                type="number"
+                                step="0.1"
+                                min={0}
+                                value={c.machineSeconds ?? 0}
+                                onChange={(e) => {
+                                  const nextVal = Math.max(0, parseFloat(e.target.value) || 0);
+                                  setEditedCycles((prev) =>
+                                    prev.map((item, i) =>
+                                      i === idx ? { ...item, machineSeconds: nextVal } : item
+                                    )
+                                  );
+                                }}
+                                className="w-14 text-right font-mono border border-blue-200 rounded px-1 py-0.5 tabular-nums bg-blue-50/40"
+                              />
+                            </td>
+                            <td className="py-2 px-2 text-right">
+                              <input
+                                type="number"
+                                step="0.1"
+                                min={0}
+                                value={c.waitSeconds ?? 0}
+                                onChange={(e) => {
+                                  const nextVal = Math.max(0, parseFloat(e.target.value) || 0);
+                                  setEditedCycles((prev) =>
+                                    prev.map((item, i) =>
+                                      i === idx ? { ...item, waitSeconds: nextVal } : item
+                                    )
+                                  );
+                                }}
+                                className="w-14 text-right font-mono border border-amber-200 rounded px-1 py-0.5 tabular-nums bg-amber-50/40"
+                              />
+                            </td>
+                            <td className="py-2 px-2 text-[11px] text-slate-700 max-w-[200px]">
                               <div className="truncate" title={c.phaseBreakdown}>
                                 {c.phaseBreakdown}
                               </div>
@@ -761,9 +898,6 @@ export const AiCameraStudyView: React.FC<AiCameraStudyViewProps> = ({
                                   {c.abnormalReason}
                                 </div>
                               )}
-                            </td>
-                            <td className="py-2 px-2 text-right font-mono text-[11px] text-slate-500 tabular-nums">
-                              {Math.round(c.confidence * 100)}%
                             </td>
                             <td className="py-2 px-3 text-center">
                               <input

@@ -52,6 +52,7 @@ const TAB_TITLES: Record<ModuleTab, { title: string; subtitle: string }> = {
   simulation: { title: '2D LINE SIMULATION', subtitle: 'Mô phỏng vận hành mặt bằng chuyền, WIP & điểm nghẽn thời gian thực' },
   balance: { title: 'YAMAZUMI & BALANCE CHARTS', subtitle: 'So sánh biểu đồ cân bằng & độ nhạy Takt Time' },
   declaration: { title: 'RESULT DECLARATION & TIME STUDY', subtitle: 'Khai báo sản lượng ca & phê duyệt CT chuẩn' },
+  'ai-camera': { title: 'AI CAMERA TIME STUDY', subtitle: 'Phase 2A: Phân tích video thao tác công nhân & tạo bản đo nháp' },
   timestudy: { title: 'TIME STUDY WORKFLOW', subtitle: 'Ghi nhận quan sát CT & quy trình duyệt đa cấp' },
   config: { title: 'LINE CONFIGURATION', subtitle: 'Cấu hình mục tiêu sản xuất, trạm, công đoạn & thiết bị' },
   optimization: { title: 'MANPOWER OPTIMIZATION', subtitle: 'Phân tích & mô phỏng kịch bản điều phối nhân lực' },
@@ -121,7 +122,8 @@ export const TopBar: React.FC<TopBarProps> = ({
     activeTab === 'config' ||
     activeTab === 'timestudy' ||
     activeTab === 'optimization' ||
-    activeTab === 'declaration';
+    activeTab === 'declaration' ||
+    activeTab === 'ai-camera';
 
   return (
     <header className="sticky top-0 z-30 bg-white border-b border-slate-200">

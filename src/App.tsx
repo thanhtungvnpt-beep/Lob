@@ -18,8 +18,10 @@ import { LobMatrixView, classifyLineLob } from './components/LobMatrixView';
 import { HomeView, GroupOverviewView } from './components/OverviewAndHomeViews';
 import { BalanceChartsView } from './components/BalanceChartsView';
 import { ResultDeclarationView } from './components/ResultDeclarationView';
+import { AiCameraStudyView } from './components/AiCameraStudyView';
 import { dataService, WorkspaceStore } from './services/dataService';
 import {
+  AiCycleDetection,
   InspectorMode,
   ModuleTab,
   Operation,
@@ -798,6 +800,90 @@ export default function App() {
     }));
   };
 
+  // Phase 2A: Import AI-detected video cycles into a real Time Study Draft for human approval
+  const handleImportAiTimeStudy = (params: {
+    stationId: string;
+    operationId: string;
+    videoName: string;
+    videoSizeLabel: string;
+    cycles: AiCycleDetection[];
+    notes: string;
+  }) => {
+    const st = activeLine.stations.find((s) => s.id === params.stationId);
+    const op = st?.operations.find((o) => o.id === params.operationId);
+    if (!st || !op) return;
+    const now = dataService.formatTimestamp();
+    const studyId = `ts-ai-${Date.now()}`;
+    const study: TimeStudy = {
+      id: studyId,
+      lineId: activeLine.id,
+      stationId: st.id,
+      operationId: op.id,
+      opCode: op.opCode,
+      operationName: op.name,
+      currentStandardCT: op.standardCT,
+      proposedRevision: op.revision + 1,
+      operatorCount: st.operatorCount,
+      observedBy: `${currentUser.name} (via Camera AI)`,
+      observedDate: selectedDate,
+      status: 'Draft',
+      notes: params.notes,
+      observations: params.cycles.map((c, idx) => ({
+        id: `obs-ai-${Date.now()}-${idx}`,
+        index: idx + 1,
+        observedSeconds: c.durationSeconds,
+        operatorCount: st.operatorCount,
+        isAbnormal: c.isAbnormal,
+        abnormalReason: c.abnormalReason || (c.isAbnormal ? 'Đánh dấu bất thường từ AI video' : undefined),
+        timestamp: `${String(Math.floor(c.startSecond / 60)).padStart(2, '0')}:${String(Math.floor(c.startSecond % 60)).padStart(2, '0')}`,
+      })),
+      attachments: [
+        {
+          id: `att-ai-${Date.now()}`,
+          name: params.videoName,
+          kind: 'video',
+          sizeLabel: params.videoSizeLabel,
+          uploadedAt: selectedDate,
+        },
+      ],
+      approvalHistory: [
+        {
+          id: `ah-ai-${Date.now()}`,
+          entityType: 'TimeStudy',
+          entityId: studyId,
+          fromStatus: 'AI Video Scan',
+          toStatus: 'Draft',
+          actorName: currentUser.name,
+          actorRole: currentUser.role,
+          comment: `Imported ${params.cycles.length} cycle(s) from Camera AI analysis for human review.`,
+          timestamp: now,
+        },
+      ],
+    };
+
+    setStore((prev) => ({
+      ...prev,
+      timeStudies: [study, ...prev.timeStudies],
+      auditLogs: [
+        ...prev.auditLogs,
+        dataService.createAuditEntry({
+          lineId: activeLine.id,
+          entityType: 'TimeStudy',
+          entityId: op.opCode,
+          action: 'AI Video Draft Created',
+          field: 'observations',
+          previousValue: `${op.standardCT}s (Rev ${op.revision})`,
+          newValue: `${params.cycles.length} AI cycles (Draft Rev ${op.revision + 1})`,
+          user: currentUser.name,
+          role: currentUser.role,
+        }),
+      ],
+    }));
+
+    setActiveTab('timestudy');
+    showToast(`Đã tạo bản Time Study nháp (${params.cycles.length} chu kỳ từ video) để duyệt.`);
+  };
+
   const handleToggleAbnormal = (studyId: string, obsId: string, reason?: string) => {
     setStore((prev) => ({
       ...prev,
@@ -1222,6 +1308,15 @@ export default function App() {
               onToggleAbnormal={handleToggleAbnormal}
               onAddAttachment={handleAddAttachment}
               onTransitionStatus={handleTransitionTimeStudy}
+            />
+          )}
+
+          {activeTab === 'ai-camera' && (
+            <AiCameraStudyView
+              line={activeLine}
+              metrics={lineMetrics}
+              currentRole={currentUser.role}
+              onImportToTimeStudy={handleImportAiTimeStudy}
             />
           )}
 

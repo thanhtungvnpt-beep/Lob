@@ -320,10 +320,32 @@ export type ModuleTab =
   | 'simulation'
   | 'balance'
   | 'declaration'
+  | 'ai-camera'
   | 'config'
   | 'timestudy'
   | 'optimization'
   | 'improvements';
+
+export interface AiCycleDetection {
+  index: number;
+  startSecond: number;
+  endSecond: number;
+  durationSeconds: number;
+  isAbnormal: boolean;
+  abnormalReason: string;
+  phaseBreakdown: string;
+  confidence: number;
+}
+
+export interface AiVideoAnalysisResult {
+  summary: string;
+  videoQualityNotes: string;
+  detectedCycles: AiCycleDetection[];
+  wasteObservations: string[];
+  recommendations: string[];
+  modelUsed: string;
+  analyzedAt: string;
+}
 
 export interface ResultDeclaration {
   id: string;

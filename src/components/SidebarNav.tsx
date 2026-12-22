@@ -12,6 +12,7 @@ import {
   Scale,
   SlidersHorizontal,
   Sparkles,
+  Video,
   X,
 } from 'lucide-react';
 import { ModuleTab, ProductionLine, Vendor } from '../types/ie';
@@ -39,6 +40,7 @@ const PRIMARY_NAV: Array<{
   { id: 'simulation', label: 'Mô hình Line', icon: Activity },
   { id: 'balance', label: 'Biểu đồ cân bằng', icon: BarChart3 },
   { id: 'declaration', label: 'Khai báo kết quả', icon: ClipboardCheck },
+  { id: 'ai-camera', label: 'Camera AI (Phase 2)', icon: Video },
   { id: 'improvements', label: 'Lịch sử & Báo cáo', icon: History },
   { id: 'config', label: 'Cấu hình Line', icon: SlidersHorizontal },
   { id: 'optimization', label: 'Tối ưu hóa IE', icon: Sparkles },

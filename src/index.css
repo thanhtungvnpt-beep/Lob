@@ -1,0 +1,109 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    background-color: #f4f6f9;
+    color: #0f172a;
+  }
+
+  button:not(:disabled),
+  select:not(:disabled),
+  input[type="range"]:not(:disabled) {
+    cursor: pointer;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Blueprint grid for the central 2D production line canvas */
+.ie-grid-bg {
+  background-color: #f8fafc;
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.14) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.14) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+/* Subtle diagonal hatch for idle headroom in Yamazumi bars */
+.idle-hatch {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(148, 163, 184, 0.14),
+    rgba(148, 163, 184, 0.14) 4px,
+    rgba(241, 245, 249, 0.5) 4px,
+    rgba(241, 245, 249, 0.5) 8px
+  );
+}
+
+@keyframes conveyorScroll {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: 36px 0;
+  }
+}
+
+.conveyor-track {
+  background-image: repeating-linear-gradient(
+    90deg,
+    #334155 0px,
+    #334155 24px,
+    #475569 24px,
+    #475569 27px,
+    #1e293b 27px,
+    #1e293b 36px
+  );
+  background-size: 36px 100%;
+}
+
+.conveyor-running {
+  animation: conveyorScroll var(--conveyor-duration, 1.4s) linear infinite;
+}
+
+@keyframes pulseSoft {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.3);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(220, 38, 38, 0);
+  }
+}
+
+.bottleneck-ring {
+  animation: pulseSoft 2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .conveyor-running,
+  .bottleneck-ring {
+    animation: none !important;
+  }
+}
+
+/* Subtle scrollbar for dense IE panels */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}

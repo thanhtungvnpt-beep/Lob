@@ -1,0 +1,6 @@
+{
+  "name": "VENDOR 360° – Line Balance Control Center",
+  "description": "Industrial engineering 2D production line simulation, LOB & Yamazumi analysis, time study approval workflows, manpower optimization, and improvement tracking across outsourcing vendors.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

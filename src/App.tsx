@@ -23,6 +23,7 @@ import { MobileFieldApp } from './components/MobileFieldApp';
 import { dataService, WorkspaceStore } from './services/dataService';
 import {
   AiCycleDetection,
+  AutomationMode,
   InspectorMode,
   ModuleTab,
   Operation,
@@ -469,7 +470,8 @@ export default function App() {
     code: string,
     name: string,
     operatorCount: number,
-    machineName: string
+    machineName: string,
+    automationMode: AutomationMode = 'Manual'
   ) => {
     const stId = `st-${Date.now()}`;
     const opId = `op-${Date.now()}`;
@@ -479,6 +481,7 @@ export default function App() {
       code,
       name,
       sequence: activeLine.stations.length + 1,
+      automationMode,
       operatorCount,
       maxOperators: 3,
       wipBufferCount: 0,
@@ -487,7 +490,12 @@ export default function App() {
         id: `mc-${Date.now()}`,
         code: `MC-${code}`,
         name: machineName,
-        type: 'Standard Fixture',
+        type:
+          automationMode === 'Auto'
+            ? 'Auto Equipment'
+            : automationMode === 'Semi-Auto'
+            ? 'Semi-Auto Equipment'
+            : 'Manual Fixture',
         quantity: 1,
         maxQuantity: 3,
         status: 'Running',
@@ -585,14 +593,36 @@ export default function App() {
 
   const handleUpdateStation = (
     stationId: string,
-    patch: Partial<Pick<Station, 'name' | 'operatorCount' | 'maxOperators'>>
+    patch: Partial<Pick<Station, 'name' | 'operatorCount' | 'maxOperators' | 'automationMode'>>
   ) => {
-    mutateLine(activeLine.id, (line) => ({
-      ...line,
-      stations: line.stations.map((s) =>
-        s.id === stationId ? { ...s, ...patch } : s
-      ),
-    }));
+    const st = activeLine.stations.find((s) => s.id === stationId);
+    const modeChanged =
+      patch.automationMode !== undefined &&
+      st &&
+      patch.automationMode !== st.automationMode;
+    mutateLine(
+      activeLine.id,
+      (line) => ({
+        ...line,
+        lastUpdated: dataService.formatTimestamp(),
+        stations: line.stations.map((s) =>
+          s.id === stationId ? { ...s, ...patch } : s
+        ),
+      }),
+      modeChanged && st
+        ? {
+            entityType: 'Station',
+            entityId: st.code,
+            action: 'Automation Mode Changed',
+            field: 'automationMode',
+            previousValue: st.automationMode || 'Inferred',
+            newValue: patch.automationMode!,
+          }
+        : undefined
+    );
+    if (modeChanged && st) {
+      showToast(`${st.code} chuyển sang chế độ ${patch.automationMode}.`);
+    }
   };
 
   const handleAddOperation = (
@@ -1494,8 +1524,10 @@ export default function App() {
             <OptimizationModule
               line={activeLine}
               metrics={lineMetrics}
+              timeStudies={store.timeStudies}
               currentRole={currentUser.role}
               onApplyApprovedScenario={handleApplyApprovedScenario}
+              onNavigateTab={setActiveTab}
             />
           )}
 

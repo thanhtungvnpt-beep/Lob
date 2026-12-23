@@ -107,12 +107,15 @@ export interface Operation {
   notes?: string;
 }
 
+export type AutomationMode = 'Manual' | 'Semi-Auto' | 'Auto';
+
 export interface Station {
   id: string;
   lineId: string;
   code: string; // ST-01, ST-02...
   name: string;
   sequence: number;
+  automationMode?: AutomationMode; // Optional for backward compatibility with saved lines
   operatorCount: number;
   maxOperators: number;
   machine: Machine;
@@ -408,6 +411,7 @@ export interface StationComputedMetrics {
   stationId: string;
   code: string;
   name: string;
+  automationMode: AutomationMode;
   workContent: number; // sum of op standard CT (non-divided)
   actualWorkContent: number; // sum of op actual CT
   effectiveCT: number; // realistic effective CT considering parallelizable & machine limits
@@ -455,5 +459,21 @@ export interface LineComputedMetrics {
   targetHourlyRate: number;
   outputAchievementPercent: number;
   dailyOutputGap: number; // capacity - dailyTarget
+  automationStats: {
+    manualCount: number;
+    semiAutoCount: number;
+    autoCount: number;
+    totalStations: number;
+    stationAutoPercent: number;
+    stationSemiPercent: number;
+    stationManualPercent: number;
+    weightedAutoPercent: number;
+    manualWorkContent: number;
+    semiAutoWorkContent: number;
+    autoWorkContent: number;
+    workContentAutoPercent: number;
+    workContentSemiPercent: number;
+    workContentManualPercent: number;
+  };
   stationMetrics: StationComputedMetrics[];
 }

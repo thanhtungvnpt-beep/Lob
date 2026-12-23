@@ -1,4 +1,5 @@
 import {
+  AutomationMode,
   LineComputedMetrics,
   Operation,
   ProductionLine,
@@ -49,6 +50,31 @@ export function calculateOperationEffectiveCT(
     effectiveCT: op.standardCT / divisor,
     divisorUsed: divisor,
   };
+}
+
+/**
+ * Returns the explicit station automation mode if configured, otherwise infers a sensible
+ * default from machine metadata so existing saved lines stay backward-compatible.
+ */
+export function inferStationAutomationMode(station: Station): AutomationMode {
+  if (station.automationMode) {
+    return station.automationMode;
+  }
+  const desc = `${station.machine?.type || ''} ${station.machine?.name || ''}`.toLowerCase();
+  if (/semi[- ]?auto|bán tự động/.test(desc)) {
+    return 'Semi-Auto';
+  }
+  if (/\b(full auto|automated|auto|robot|plc|cnc|tự động)\b/.test(desc) && !/\bmanual\b/.test(desc)) {
+    return 'Auto';
+  }
+  if (
+    /press|tester|screw|dispens|welding|laser|vision|ict|fct|oven|solder|curing|rivet|torque/.test(
+      desc
+    )
+  ) {
+    return 'Semi-Auto';
+  }
+  return 'Manual';
 }
 
 export function calculateStationMetrics(
@@ -191,6 +217,7 @@ export function calculateStationMetrics(
     stationId: station.id,
     code: station.code,
     name: station.name,
+    automationMode: inferStationAutomationMode(station),
     workContent: roundedWork,
     actualWorkContent: roundedActual,
     effectiveCT: roundedEffective,
@@ -260,6 +287,40 @@ export function calculateLineMetrics(line: ProductionLine): LineComputedMetrics 
       : 0;
   const dailyOutputGap = theoreticalDailyCapacity - line.dailyTarget;
 
+  const totalStations = stationMetrics.length;
+  let manualCount = 0;
+  let semiAutoCount = 0;
+  let autoCount = 0;
+  let manualWorkContent = 0;
+  let semiAutoWorkContent = 0;
+  let autoWorkContent = 0;
+
+  for (const sm of stationMetrics) {
+    if (sm.automationMode === 'Auto') {
+      autoCount += 1;
+      autoWorkContent += sm.workContent;
+    } else if (sm.automationMode === 'Semi-Auto') {
+      semiAutoCount += 1;
+      semiAutoWorkContent += sm.workContent;
+    } else {
+      manualCount += 1;
+      manualWorkContent += sm.workContent;
+    }
+  }
+
+  const stationAutoPercent = totalStations > 0 ? round1((autoCount / totalStations) * 100) : 0;
+  const stationSemiPercent = totalStations > 0 ? round1((semiAutoCount / totalStations) * 100) : 0;
+  const stationManualPercent = totalStations > 0 ? round1((manualCount / totalStations) * 100) : 0;
+  const weightedAutoPercent =
+    totalStations > 0 ? round1(((autoCount + semiAutoCount * 0.5) / totalStations) * 100) : 0;
+
+  const workContentAutoPercent =
+    totalWorkContent > 0 ? round1((autoWorkContent / totalWorkContent) * 100) : 0;
+  const workContentSemiPercent =
+    totalWorkContent > 0 ? round1((semiAutoWorkContent / totalWorkContent) * 100) : 0;
+  const workContentManualPercent =
+    totalWorkContent > 0 ? round1((manualWorkContent / totalWorkContent) * 100) : 0;
+
   return {
     lineId: line.id,
     taktTime,
@@ -278,7 +339,69 @@ export function calculateLineMetrics(line: ProductionLine): LineComputedMetrics 
     targetHourlyRate,
     outputAchievementPercent,
     dailyOutputGap,
+    automationStats: {
+      manualCount,
+      semiAutoCount,
+      autoCount,
+      totalStations,
+      stationAutoPercent,
+      stationSemiPercent,
+      stationManualPercent,
+      weightedAutoPercent,
+      manualWorkContent: round1(manualWorkContent),
+      semiAutoWorkContent: round1(semiAutoWorkContent),
+      autoWorkContent: round1(autoWorkContent),
+      workContentAutoPercent,
+      workContentSemiPercent,
+      workContentManualPercent,
+    },
     stationMetrics,
+  };
+}
+
+/**
+ * Aggregates workstation automation metrics across multiple lines (e.g. a vendor or all vendors).
+ */
+export function aggregateAutomationStats(metricsList: LineComputedMetrics[]) {
+  let manualCount = 0;
+  let semiAutoCount = 0;
+  let autoCount = 0;
+  let manualWorkContent = 0;
+  let semiAutoWorkContent = 0;
+  let autoWorkContent = 0;
+
+  for (const m of metricsList) {
+    manualCount += m.automationStats.manualCount;
+    semiAutoCount += m.automationStats.semiAutoCount;
+    autoCount += m.automationStats.autoCount;
+    manualWorkContent += m.automationStats.manualWorkContent;
+    semiAutoWorkContent += m.automationStats.semiAutoWorkContent;
+    autoWorkContent += m.automationStats.autoWorkContent;
+  }
+
+  const totalStations = manualCount + semiAutoCount + autoCount;
+  const totalWorkContent = manualWorkContent + semiAutoWorkContent + autoWorkContent;
+
+  return {
+    manualCount,
+    semiAutoCount,
+    autoCount,
+    totalStations,
+    stationAutoPercent: totalStations > 0 ? round1((autoCount / totalStations) * 100) : 0,
+    stationSemiPercent: totalStations > 0 ? round1((semiAutoCount / totalStations) * 100) : 0,
+    stationManualPercent: totalStations > 0 ? round1((manualCount / totalStations) * 100) : 0,
+    weightedAutoPercent:
+      totalStations > 0 ? round1(((autoCount + semiAutoCount * 0.5) / totalStations) * 100) : 0,
+    manualWorkContent: round1(manualWorkContent),
+    semiAutoWorkContent: round1(semiAutoWorkContent),
+    autoWorkContent: round1(autoWorkContent),
+    totalWorkContent: round1(totalWorkContent),
+    workContentAutoPercent:
+      totalWorkContent > 0 ? round1((autoWorkContent / totalWorkContent) * 100) : 0,
+    workContentSemiPercent:
+      totalWorkContent > 0 ? round1((semiAutoWorkContent / totalWorkContent) * 100) : 0,
+    workContentManualPercent:
+      totalWorkContent > 0 ? round1((manualWorkContent / totalWorkContent) * 100) : 0,
   };
 }
 

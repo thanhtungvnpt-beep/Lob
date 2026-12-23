@@ -2,13 +2,16 @@ import React, { useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  Download,
   Lock,
   Plus,
   Save,
   Trash2,
   X,
 } from 'lucide-react';
+import { dataService } from '../services/dataService';
 import {
+  AutomationMode,
   LineComputedMetrics,
   Operation,
   ProductionLine,
@@ -29,10 +32,19 @@ interface LineConfigModuleProps {
     targetLobPercent: number;
   }) => void;
   onCreateNewLine: (name: string, code: string, dailyTarget: number, availableTime: number) => void;
-  onAddStation: (code: string, name: string, operatorCount: number, machineName: string) => void;
+  onAddStation: (
+    code: string,
+    name: string,
+    operatorCount: number,
+    machineName: string,
+    automationMode?: AutomationMode
+  ) => void;
   onDeleteStation: (stationId: string) => void;
   onMoveStation: (stationId: string, direction: 'up' | 'down') => void;
-  onUpdateStation: (stationId: string, patch: Partial<Pick<Station, 'name' | 'operatorCount' | 'maxOperators'>>) => void;
+  onUpdateStation: (
+    stationId: string,
+    patch: Partial<Pick<Station, 'name' | 'operatorCount' | 'maxOperators' | 'automationMode'>>
+  ) => void;
   onAddOperation: (stationId: string, op: Omit<Operation, 'id' | 'stationId' | 'sequence'>) => void;
   onUpdateOperation: (stationId: string, opId: string, patch: Partial<Operation>) => void;
   onDeleteOperation: (stationId: string, opId: string) => void;
@@ -86,6 +98,7 @@ export const LineConfigModule: React.FC<LineConfigModuleProps> = ({
   const [stName, setStName] = useState('');
   const [stOps, setStOps] = useState(1);
   const [stMachine, setStMachine] = useState('Standard Assembly Jig');
+  const [stAutomation, setStAutomation] = useState<AutomationMode>('Manual');
 
   // Expanded station for OP editing
   const [expandedStationId, setExpandedStationId] = useState<string>(line.stations[0]?.id || '');
@@ -122,8 +135,15 @@ export const LineConfigModule: React.FC<LineConfigModuleProps> = ({
   const handleCreateStation = (e: React.FormEvent) => {
     e.preventDefault();
     if (!stCode.trim() || !stName.trim()) return;
-    onAddStation(stCode.trim(), stName.trim(), stOps, stMachine.trim() || 'Assembly Jig');
+    onAddStation(
+      stCode.trim(),
+      stName.trim(),
+      stOps,
+      stMachine.trim() || 'Assembly Jig',
+      stAutomation
+    );
     setStName('');
+    setStAutomation('Manual');
     setStCode(`ST-0${line.stations.length + 2}`);
     setShowAddStation(false);
   };
@@ -277,11 +297,96 @@ export const LineConfigModule: React.FC<LineConfigModuleProps> = ({
           </button>
         </div>
 
+        {/* Line Automation Rate Summary Strip */}
+        <div className="px-4 py-3 bg-slate-50/80 border-b border-slate-200 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="font-bold text-slate-900">Tỉ lệ tự động hóa Line:</span>
+              <span className="font-mono text-[11px] tabular-nums text-slate-700">
+                Theo số trạm:{' '}
+                <strong className="text-blue-700">Auto {metrics.automationStats.stationAutoPercent}%</strong>
+                {' · '}
+                <strong className="text-amber-700">Semi {metrics.automationStats.stationSemiPercent}%</strong>
+                {' · '}
+                <strong className="text-slate-600">Manual {metrics.automationStats.stationManualPercent}%</strong>
+              </span>
+              <span className="text-slate-300">|</span>
+              <span className="font-mono text-[11px] tabular-nums text-slate-700">
+                Theo thời gian (CT):{' '}
+                <strong className="text-blue-700">Auto {metrics.automationStats.workContentAutoPercent}%</strong>
+                {' · '}
+                <strong className="text-amber-700">Semi {metrics.automationStats.workContentSemiPercent}%</strong>
+                {' · '}
+                <strong className="text-slate-600">Manual {metrics.automationStats.workContentManualPercent}%</strong>
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-[11px] font-semibold text-[#0F766E] tabular-nums">
+                {metrics.automationStats.autoCount} Auto · {metrics.automationStats.semiAutoCount} Semi · {metrics.automationStats.manualCount} Manual
+                {' '} (Quy đổi: {metrics.automationStats.weightedAutoPercent}%)
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  const rows = metrics.stationMetrics
+                    .filter((sm) => sm.automationMode === 'Auto')
+                    .map((sm) => {
+                      const raw = line.stations.find((s) => s.id === sm.stationId)!;
+                      return [
+                        line.code,
+                        sm.code,
+                        sm.name,
+                        sm.automationMode,
+                        raw.automationMode ? 'Khai báo' : 'Suy luận',
+                        raw.machine.code,
+                        raw.machine.name,
+                        raw.machine.type,
+                        raw.machine.quantity,
+                        sm.operatorCount,
+                        sm.workContent.toFixed(1),
+                        sm.effectiveCT.toFixed(1),
+                      ];
+                    });
+                  dataService.exportCsv(
+                    `auto_stations_${line.code.toLowerCase().replace(/\s+/g, '_')}.csv`,
+                    ['Line', 'Station Code', 'Station Name', 'Automation Mode', 'Source', 'Machine Code', 'Machine Name', 'Machine Type', 'Machine Qty', 'Operators', 'Work CT (s)', 'Eff CT (s)'],
+                    rows
+                  );
+                }}
+                disabled={metrics.automationStats.autoCount === 0}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-blue-200 bg-blue-50 hover:bg-blue-100 text-[10px] font-semibold text-blue-800 disabled:opacity-40 whitespace-nowrap"
+              >
+                <Download className="w-3 h-3" /> Xuất trạm Auto ({metrics.automationStats.autoCount})
+              </button>
+            </div>
+          </div>
+          <div className="h-2 w-full rounded-full overflow-hidden bg-slate-200 flex">
+            <div
+              className="h-full bg-blue-700 transition-all duration-300"
+              style={{ width: `${metrics.automationStats.workContentAutoPercent}%` }}
+              title={`Auto: ${metrics.automationStats.autoWorkContent}s (${metrics.automationStats.workContentAutoPercent}%)`}
+            />
+            <div
+              className="h-full bg-amber-500 transition-all duration-300"
+              style={{ width: `${metrics.automationStats.workContentSemiPercent}%` }}
+              title={`Semi-Auto: ${metrics.automationStats.semiAutoWorkContent}s (${metrics.automationStats.workContentSemiPercent}%)`}
+            />
+            <div
+              className="h-full bg-slate-400 transition-all duration-300"
+              style={{ width: `${metrics.automationStats.workContentManualPercent}%` }}
+              title={`Manual: ${metrics.automationStats.manualWorkContent}s (${metrics.automationStats.workContentManualPercent}%)`}
+            />
+          </div>
+          <p className="text-[10px] text-slate-500">
+            Thanh tỉ lệ tính theo <strong>Work Content (Standard CT)</strong>. Đổi chế độ từng trạm (Manual / Semi-Auto / Auto) ngay trên từng dòng bên dưới để cập nhật tức thì.
+          </p>
+        </div>
+
         {/* Inline Add Station Form */}
         {showAddStation && (
           <form
             onSubmit={handleCreateStation}
-            className="px-4 py-3 bg-teal-50/50 border-b border-teal-200 grid grid-cols-1 sm:grid-cols-5 gap-2.5 items-end"
+            className="px-4 py-3 bg-teal-50/50 border-b border-teal-200 grid grid-cols-1 sm:grid-cols-6 gap-2.5 items-end"
           >
             <div>
               <label className="block text-[11px] font-semibold text-slate-700 mb-1">Code</label>
@@ -301,6 +406,18 @@ export const LineConfigModule: React.FC<LineConfigModuleProps> = ({
                 required
                 className="w-full text-xs bg-white border border-slate-300 rounded px-2.5 py-1.5"
               />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-700 mb-1">Automation Mode</label>
+              <select
+                value={stAutomation}
+                onChange={(e) => setStAutomation(e.target.value as AutomationMode)}
+                className="w-full text-xs font-semibold bg-white border border-slate-300 rounded px-2.5 py-1.5"
+              >
+                <option value="Manual">Manual</option>
+                <option value="Semi-Auto">Semi-Auto</option>
+                <option value="Auto">Auto</option>
+              </select>
             </div>
             <div>
               <label className="block text-[11px] font-semibold text-slate-700 mb-1">Equipment</label>
@@ -366,6 +483,27 @@ export const LineConfigModule: React.FC<LineConfigModuleProps> = ({
                     </button>
 
                     <div className="flex items-center gap-1.5 shrink-0">
+                      <select
+                        aria-label={`Automation mode for ${st.code}`}
+                        disabled={!canEdit}
+                        value={sm?.automationMode || 'Manual'}
+                        onChange={(e) =>
+                          onUpdateStation(st.id, {
+                            automationMode: e.target.value as AutomationMode,
+                          })
+                        }
+                        className={`text-[11px] font-semibold rounded border px-2 py-1 disabled:opacity-60 ${
+                          sm?.automationMode === 'Auto'
+                            ? 'bg-blue-50 text-blue-800 border-blue-200'
+                            : sm?.automationMode === 'Semi-Auto'
+                            ? 'bg-amber-50 text-amber-800 border-amber-200'
+                            : 'bg-slate-50 text-slate-700 border-slate-200'
+                        }`}
+                      >
+                        <option value="Manual">Manual</option>
+                        <option value="Semi-Auto">Semi-Auto</option>
+                        <option value="Auto">Auto</option>
+                      </select>
                       <button
                         disabled={!canEdit || idx === 0}
                         onClick={() => onMoveStation(st.id, 'up')}
@@ -402,8 +540,8 @@ export const LineConfigModule: React.FC<LineConfigModuleProps> = ({
                   {/* Expanded Operations Table */}
                   {isExpanded && (
                     <div className="px-4 pb-4 pt-2 bg-slate-50/70 border-t border-slate-100 space-y-3">
-                      {/* Quick Station Inline Rename & Operators */}
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      {/* Quick Station Inline Rename, Automation Mode & Operators */}
+                      <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
                         <div>
                           <label className="text-[10px] font-semibold text-slate-500">Station Name</label>
                           <input
@@ -412,6 +550,23 @@ export const LineConfigModule: React.FC<LineConfigModuleProps> = ({
                             onChange={(e) => onUpdateStation(st.id, { name: e.target.value })}
                             className="mt-0.5 w-full text-xs font-medium bg-white border border-slate-200 rounded px-2.5 py-1.5 disabled:opacity-60"
                           />
+                        </div>
+                        <div>
+                          <label className="text-[10px] font-semibold text-slate-500">Automation Mode</label>
+                          <select
+                            value={sm?.automationMode || 'Manual'}
+                            disabled={!canEdit}
+                            onChange={(e) =>
+                              onUpdateStation(st.id, {
+                                automationMode: e.target.value as AutomationMode,
+                              })
+                            }
+                            className="mt-0.5 w-full text-xs font-semibold bg-white border border-slate-200 rounded px-2.5 py-1.5 disabled:opacity-60"
+                          >
+                            <option value="Manual">Manual (Thủ công)</option>
+                            <option value="Semi-Auto">Semi-Auto (Bán tự động)</option>
+                            <option value="Auto">Auto (Tự động)</option>
+                          </select>
                         </div>
                         <div>
                           <label className="text-[10px] font-semibold text-slate-500">Assigned Operators</label>

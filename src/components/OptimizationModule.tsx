@@ -3,18 +3,24 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
+  Lightbulb,
   Lock,
   ShieldAlert,
   Sparkles,
+  Wrench,
+  Users,
 } from 'lucide-react';
 import {
   LineComputedMetrics,
+  ModuleTab,
   ProductionLine,
   SimulationScenario,
+  TimeStudy,
   UserRole,
 } from '../types/ie';
 import {
   calculateLineMetrics,
+  calculateTimeStudyStats,
   canPerform,
   cloneLineWithAdjustments,
   generateOptimizationScenarios,
@@ -23,15 +29,19 @@ import {
 interface OptimizationModuleProps {
   line: ProductionLine;
   metrics: LineComputedMetrics;
+  timeStudies?: TimeStudy[];
   currentRole: UserRole;
   onApplyApprovedScenario: (scenario: SimulationScenario) => void;
+  onNavigateTab?: (tab: ModuleTab) => void;
 }
 
 export const OptimizationModule: React.FC<OptimizationModuleProps> = ({
   line,
   metrics,
+  timeStudies = [],
   currentRole,
   onApplyApprovedScenario,
+  onNavigateTab,
 }) => {
   const scenarios = useMemo(() => generateOptimizationScenarios(line), [line]);
   const [selectedId, setSelectedId] = useState<string>(scenarios[0]?.id || '');
@@ -49,6 +59,45 @@ export const OptimizationModule: React.FC<OptimizationModuleProps> = ({
     const simLine = cloneLineWithAdjustments(line, activeScenario.adjustments);
     return calculateLineMetrics(simLine);
   }, [activeScenario, line]);
+
+  // Compute data-driven IE advisory insights for the 3 non-automated improvement levers
+  const advisoryInsights = useMemo(() => {
+    const bnMetric = metrics.bottleneckStation;
+    const bnStation = bnMetric
+      ? line.stations.find((s) => s.id === bnMetric.stationId)
+      : null;
+
+    const bnStudies = bnMetric
+      ? timeStudies.filter(
+          (ts) => ts.lineId === line.id && ts.stationId === bnMetric.stationId
+        )
+      : [];
+    const latestMmStats = bnStudies
+      .map((ts) => calculateTimeStudyStats(ts.observations))
+      .find((st) => st.hasBreakdown);
+
+    const hasMachineConstraint =
+      Boolean(
+        bnMetric?.operationBreakdown.some((o) => o.isParallelizable && o.machineLimited)
+      ) || latestMmStats?.primaryConstraint === 'machine';
+
+    const underUtilStations = metrics.stationMetrics
+      .filter((s) => s.status === 'underutilized')
+      .sort((a, b) => a.workloadPercent - b.workloadPercent);
+
+    const totalIdleSec = metrics.totalIdleTime;
+    const taktGap = bnMetric ? Math.max(0, bnMetric.taktVariance) : 0;
+
+    return {
+      bnMetric,
+      bnStation,
+      latestMmStats,
+      hasMachineConstraint,
+      underUtilStations,
+      totalIdleSec,
+      taktGap,
+    };
+  }, [line, metrics, timeStudies]);
 
   return (
     <div className="space-y-4">
@@ -317,6 +366,202 @@ export const OptimizationModule: React.FC<OptimizationModuleProps> = ({
           )}
         </div>
       </div>
+
+      {/* Gợi ý cải tiến IE chuyên sâu (3 giải pháp phi tự động để tham khảo trước khi đầu tư) */}
+      <section className="pt-2 space-y-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900">
+              Gợi ý cải tiến IE chuyên sâu (Tham khảo trước khi thêm người / mua máy)
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              3 hướng tối ưu theo thứ tự từ 0 đồng → chi phí thấp → tái bố trí layout, tự động rút trích từ dữ liệu {line.code}.
+            </p>
+          </div>
+          {onNavigateTab && (
+            <button
+              type="button"
+              onClick={() => onNavigateTab('ai-camera')}
+              className="text-xs font-semibold text-[#0F766E] hover:underline whitespace-nowrap"
+            >
+              Mở Camera AI để rà soát lãng phí →
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 items-stretch">
+          {/* Card 1: Kaizen / ECRS */}
+          <div className="bg-white rounded-lg border border-slate-200 p-4 flex flex-col justify-between gap-3">
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0F766E]">
+                  <Lightbulb className="w-4 h-4 shrink-0" />
+                  1. Kaizen / ECRS
+                </span>
+                <span className="text-[11px] font-medium text-slate-500">
+                  Ưu tiên #1 · Chi phí 0đ
+                </span>
+              </div>
+              <p className="text-xs font-semibold text-slate-900 leading-snug">
+                Loại bỏ lãng phí thao tác & tối ưu chương trình máy tại{' '}
+                {advisoryInsights.bnMetric?.code || 'trạm nghẽn'}
+              </p>
+              <p className="text-[11px] text-slate-600 leading-relaxed">
+                {advisoryInsights.latestMmStats ? (
+                  <>
+                    Từ dữ liệu đo Người–Máy gần nhất:{' '}
+                    <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                      H/T {advisoryInsights.latestMmStats.avgManual.toFixed(1)}s · M/CT{' '}
+                      {advisoryInsights.latestMmStats.avgMachine.toFixed(1)}s · Chờ{' '}
+                      {advisoryInsights.latestMmStats.avgWait.toFixed(1)}s
+                    </span>
+                    . Hãy cắt phần chờ/thao tác thừa trước khi điều chỉnh nhân lực.
+                  </>
+                ) : advisoryInsights.taktGap > 0 ? (
+                  <>
+                    Trạm {advisoryInsights.bnMetric?.code} đang vượt Takt{' '}
+                    <span className="font-mono font-semibold text-[#B91C1C] tabular-nums">
+                      +{advisoryInsights.taktGap.toFixed(1)}s
+                    </span>
+                    . Rút ngắn động tác và thông số máy có thể xóa điểm nghẽn mà không tăng chi phí.
+                  </>
+                ) : (
+                  <>
+                    Toàn chuyền đang nằm trong Takt Time; tiếp tục rà soát micro-stoppages để giữ dư địa an toàn.
+                  </>
+                )}
+              </p>
+              <ul className="space-y-1 text-[11px] text-slate-600 list-disc pl-4">
+                <li>Cắt tìm dụng cụ, với tay xa, thao tác thừa & làm lại (NG).</li>
+                <li>Tối ưu hành trình xi-lanh, tốc độ bắt vít & bỏ delay thừa trong PLC.</li>
+                <li>Dùng khay trượt nghiêng, chốt định vị Poka-Yoke, thao tác 2 tay.</li>
+              </ul>
+            </div>
+            {onNavigateTab && (
+              <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                <span className="text-[10px] text-slate-400">Đo xác nhận sau Kaizen</span>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('mobile')}
+                  className="text-[11px] font-semibold text-blue-700 hover:underline whitespace-nowrap"
+                >
+                  Đo hiện trường →
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Card 2: Twin Jig / Externalize Work (Man-Machine) */}
+          <div className="bg-white rounded-lg border border-slate-200 p-4 flex flex-col justify-between gap-3">
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-700">
+                  <Wrench className="w-4 h-4 shrink-0" />
+                  2. Jig đôi & Đảo việc
+                </span>
+                <span className="text-[11px] font-medium text-slate-500">
+                  Ưu tiên #2 · Chi phí thấp
+                </span>
+              </div>
+              <p className="text-xs font-semibold text-slate-900 leading-snug">
+                Chuyển việc “trong máy” thành “ngoài máy” (Man-Machine)
+              </p>
+              <p className="text-[11px] text-slate-600 leading-relaxed">
+                {advisoryInsights.hasMachineConstraint && advisoryInsights.bnStation ? (
+                  <>
+                    Phát hiện{' '}
+                    <span className="font-semibold text-slate-900">
+                      {advisoryInsights.bnStation.machine.name}
+                    </span>{' '}
+                    đang bị giới hạn fixture ({advisoryInsights.bnStation.machine.quantity} máy). Thêm{' '}
+                    <strong>jig đôi / bàn xoay</strong> rẻ hơn nhiều so với đầu tư nguyên máy mới.
+                  </>
+                ) : (
+                  <>
+                    Với các trạm bán tự động, tách khâu gá/tháo phôi chạy song song khi máy tự động xử lý giúp CT tiến gần{' '}
+                    <span className="font-mono text-slate-800">max(H/T, M/CT)</span> thay vì cộng dồn.
+                  </>
+                )}
+              </p>
+              <ul className="space-y-1 text-[11px] text-slate-600 list-disc pl-4">
+                <li>1 jig chạy trong máy, 1 jig ở ngoài cho công nhân gá/tháo liên tục.</li>
+                <li>Tận dụng lúc chờ máy để bóc tem, chuẩn bị phôi kế tiếp, kiểm ngoại quan.</li>
+                <li>Đánh giá chi phí Jig đôi trước khi duyệt CapEx mua thêm máy.</li>
+              </ul>
+            </div>
+            {onNavigateTab && (
+              <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                <span className="text-[10px] text-slate-400">Kiểm tra thiết bị</span>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('config')}
+                  className="text-[11px] font-semibold text-blue-700 hover:underline whitespace-nowrap"
+                >
+                  Xem cấu hình máy →
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Card 3: Combine Stations & Floating Operator */}
+          <div className="bg-white rounded-lg border border-slate-200 p-4 flex flex-col justify-between gap-3">
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                  <Users className="w-4 h-4 shrink-0" />
+                  3. Gộp trạm & Cơ động
+                </span>
+                <span className="text-[11px] font-medium text-slate-500">
+                  Ưu tiên #3 · Đổi layout
+                </span>
+              </div>
+              <p className="text-xs font-semibold text-slate-900 leading-snug">
+                Gộp trạm tải thấp & bố trí công nhân cơ động (U-Cell)
+              </p>
+              <p className="text-[11px] text-slate-600 leading-relaxed">
+                {advisoryInsights.underUtilStations.length > 0 ? (
+                  <>
+                    Hệ thống ghi nhận{' '}
+                    <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                      {advisoryInsights.underUtilStations.length} trạm dư tải
+                    </span>{' '}
+                    ({advisoryInsights.underUtilStations.map((s) => s.code).join(', ')}), tổng thời gian chờ{' '}
+                    <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                      {advisoryInsights.totalIdleSec.toFixed(1)}s/SP
+                    </span>
+                    . Cân nhắc gộp trạm hoặc điều phối cơ động.
+                  </>
+                ) : (
+                  <>
+                    Các trạm đang tải tương đối đều (tổng chờ{' '}
+                    <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                      {advisoryInsights.totalIdleSec.toFixed(1)}s/SP
+                    </span>
+                    ). Phù hợp đào tạo chéo (Multi-skill) để dự phòng vắng mặt.
+                  </>
+                )}
+              </p>
+              <ul className="space-y-1 text-[11px] text-slate-600 list-disc pl-4">
+                <li>Gộp 2 trạm có tổng CT ≤ Takt Time ({metrics.taktTime.toFixed(1)}s) để giảm 1 người.</li>
+                <li>Bố trí layout chữ U giúp 1 công nhân cơ động hỗ trợ đúng phần vượt Takt.</li>
+                <li>Cập nhật ma trận kỹ năng & đào tạo chéo trước khi rút gọn biên chế.</li>
+              </ul>
+            </div>
+            {onNavigateTab && (
+              <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                <span className="text-[10px] text-slate-400">Đối chiếu Yamazumi</span>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('balance')}
+                  className="text-[11px] font-semibold text-blue-700 hover:underline whitespace-nowrap"
+                >
+                  Biểu đồ cân bằng →
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
 
       {/* Explicit Human Approval Confirmation Dialog */}
       {confirmingScenario && (

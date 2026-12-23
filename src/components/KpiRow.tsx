@@ -122,6 +122,9 @@ export const KpiRow: React.FC<KpiRowProps> = ({
             ? `${metrics.spareOperators} spare operator${metrics.spareOperators > 1 ? 's' : ''} available`
             : 'Line at full headcount pool'}
         </span>
+        <span className="mt-1 text-[10px] font-mono tabular-nums text-slate-600">
+          Auto {metrics.automationStats.workContentAutoPercent}% · Semi {metrics.automationStats.workContentSemiPercent}% · Man {metrics.automationStats.workContentManualPercent}%
+        </span>
       </div>
 
       {/* 4. Takt Time */}

@@ -570,9 +570,25 @@ export const LineSimulationCanvas: React.FC<LineSimulationCanvasProps> = ({
                       </div>
                     </div>
 
-                    {/* Subtle WIP / Load metadata below card */}
-                    <div className="mt-1.5 flex items-center gap-2 text-[10px] font-mono text-slate-500 tabular-nums">
-                      <span>{sm.workContent.toFixed(0)}s work</span>
+                    {/* Subtle WIP / Load / Automation metadata below card */}
+                    <div className="mt-1.5 flex items-center gap-1.5 text-[10px] font-mono text-slate-500 tabular-nums">
+                      <span
+                        className={`font-bold ${
+                          sm.automationMode === 'Auto'
+                            ? 'text-blue-700'
+                            : sm.automationMode === 'Semi-Auto'
+                            ? 'text-amber-700'
+                            : 'text-slate-600'
+                        }`}
+                      >
+                        {sm.automationMode === 'Auto'
+                          ? 'AUTO'
+                          : sm.automationMode === 'Semi-Auto'
+                          ? 'SEMI'
+                          : 'MAN'}
+                      </span>
+                      <span>·</span>
+                      <span>{sm.workContent.toFixed(0)}s</span>
                       <span>·</span>
                       <span>{rawStation.qualityYieldPercent.toFixed(1)}% FPY</span>
                     </div>
@@ -636,7 +652,7 @@ export const LineSimulationCanvas: React.FC<LineSimulationCanvasProps> = ({
           </span>
         </div>
         <span className="text-[11px] text-slate-500 font-mono tabular-nums">
-          Total Work Content: {metrics.totalWorkContent.toFixed(1)}s · Takt: {metrics.taktTime.toFixed(1)}s
+          Auto: <strong className="text-blue-700">{metrics.automationStats.autoCount}</strong> · Semi: <strong className="text-amber-700">{metrics.automationStats.semiAutoCount}</strong> · Man: <strong className="text-slate-700">{metrics.automationStats.manualCount}</strong> ({metrics.automationStats.workContentAutoPercent}% CT) · Total: {metrics.totalWorkContent.toFixed(1)}s · Takt: {metrics.taktTime.toFixed(1)}s
         </span>
       </div>
     </div>

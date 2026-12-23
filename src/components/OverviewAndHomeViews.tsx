@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -12,12 +12,13 @@ import {
   Timer,
 } from 'lucide-react';
 import {
+  AutomationMode,
   ModuleTab,
   ProductionLine,
   TimeStudy,
   Vendor,
 } from '../types/ie';
-import { calculateLineMetrics } from '../utils/ieCalculations';
+import { aggregateAutomationStats, calculateLineMetrics } from '../utils/ieCalculations';
 import { classifyLineLob } from './LobMatrixView';
 import { dataService } from '../services/dataService';
 
@@ -217,6 +218,10 @@ export const GroupOverviewView: React.FC<GroupOverviewViewProps> = ({
   lines,
   onInspectLine,
 }) => {
+  const [wsModeFilter, setWsModeFilter] = useState<'Auto' | 'Auto+Semi' | 'Semi-Auto' | 'Manual' | 'ALL'>('Auto');
+  const [wsVendorFilter, setWsVendorFilter] = useState<'ALL' | string>('ALL');
+  const [wsQuery, setWsQuery] = useState('');
+
   const rollup = useMemo(() => {
     return vendors.map((v) => {
       const vLines = lines.filter((l) => l.vendorId === v.id);
@@ -232,6 +237,7 @@ export const GroupOverviewView: React.FC<GroupOverviewViewProps> = ({
       const totalCap = analyzed.reduce((s, a) => s + a.metrics.theoreticalDailyCapacity, 0);
       const totalTarget = vLines.reduce((s, l) => s + l.dailyTarget, 0);
       const totalOps = analyzed.reduce((s, a) => s + a.metrics.totalOperators, 0);
+      const automation = aggregateAutomationStats(analyzed.map((a) => a.metrics));
       return {
         vendor: v,
         totalLines: vLines.length,
@@ -243,6 +249,7 @@ export const GroupOverviewView: React.FC<GroupOverviewViewProps> = ({
         totalTarget,
         totalOps,
         achievement: totalTarget > 0 ? (totalCap / totalTarget) * 100 : 0,
+        automation,
       };
     });
   }, [vendors, lines]);
@@ -259,10 +266,142 @@ export const GroupOverviewView: React.FC<GroupOverviewViewProps> = ({
       .slice(0, 8);
   }, [lines]);
 
+  const allWorkstationRows = useMemo(() => {
+    const vendorMap = new Map(vendors.map((v) => [v.id, v]));
+    const rows: Array<{
+      lineId: string;
+      vendorId: string;
+      vendorCode: string;
+      lineCode: string;
+      lineName: string;
+      stationCode: string;
+      stationName: string;
+      automationMode: AutomationMode;
+      source: 'Khai báo' | 'Suy luận';
+      machineCode: string;
+      machineName: string;
+      machineType: string;
+      machineQty: number;
+      operatorCount: number;
+      workContent: number;
+      effectiveCT: number;
+      taktTime: number;
+      status: string;
+    }> = [];
+
+    for (const line of lines) {
+      const m = calculateLineMetrics(line);
+      const v = vendorMap.get(line.vendorId);
+      for (const sm of m.stationMetrics) {
+        const rawStation = line.stations.find((s) => s.id === sm.stationId);
+        if (!rawStation) continue;
+        rows.push({
+          lineId: line.id,
+          vendorId: line.vendorId,
+          vendorCode: v?.code || line.vendorId,
+          lineCode: line.code,
+          lineName: line.name,
+          stationCode: sm.code,
+          stationName: sm.name,
+          automationMode: sm.automationMode,
+          source: rawStation.automationMode ? 'Khai báo' : 'Suy luận',
+          machineCode: rawStation.machine.code,
+          machineName: rawStation.machine.name,
+          machineType: rawStation.machine.type,
+          machineQty: rawStation.machine.quantity,
+          operatorCount: sm.operatorCount,
+          workContent: sm.workContent,
+          effectiveCT: sm.effectiveCT,
+          taktTime: m.taktTime,
+          status: sm.status === 'bottleneck' ? 'Bottleneck' : sm.status === 'warning' ? 'Warning' : 'Normal',
+        });
+      }
+    }
+    return rows;
+  }, [lines, vendors]);
+
+  const filteredWorkstations = useMemo(() => {
+    const q = wsQuery.trim().toLowerCase();
+    return allWorkstationRows.filter((r) => {
+      if (wsVendorFilter !== 'ALL' && r.vendorId !== wsVendorFilter) return false;
+      if (wsModeFilter === 'Auto' && r.automationMode !== 'Auto') return false;
+      if (wsModeFilter === 'Semi-Auto' && r.automationMode !== 'Semi-Auto') return false;
+      if (wsModeFilter === 'Manual' && r.automationMode !== 'Manual') return false;
+      if (wsModeFilter === 'Auto+Semi' && r.automationMode === 'Manual') return false;
+      if (q) {
+        const hay = `${r.vendorCode} ${r.lineCode} ${r.stationCode} ${r.stationName} ${r.machineName} ${r.machineType}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [allWorkstationRows, wsModeFilter, wsVendorFilter, wsQuery]);
+
+  const exportWorkstationRows = (
+    rowsToExport: typeof allWorkstationRows,
+    filename: string
+  ) => {
+    dataService.exportCsv(
+      filename,
+      [
+        'Vendor',
+        'Line Code',
+        'Line Name',
+        'Station Code',
+        'Station Name',
+        'Automation Mode',
+        'Classification Source',
+        'Machine Code',
+        'Machine Name',
+        'Machine Type',
+        'Machine Qty',
+        'Operators',
+        'Work Content (s)',
+        'Effective CT (s)',
+        'Takt Time (s)',
+        'Station Status',
+      ],
+      rowsToExport.map((r) => [
+        r.vendorCode,
+        r.lineCode,
+        r.lineName,
+        r.stationCode,
+        r.stationName,
+        r.automationMode,
+        r.source,
+        r.machineCode,
+        r.machineName,
+        r.machineType,
+        r.machineQty,
+        r.operatorCount,
+        r.workContent.toFixed(1),
+        r.effectiveCT.toFixed(1),
+        r.taktTime.toFixed(1),
+        r.status,
+      ])
+    );
+  };
+
   const handleExport = () => {
     dataService.exportCsv(
       'vendor360_70_line_overview.csv',
-      ['Vendor', 'Total Lines', 'Balanced', 'Needs Improvement', 'Unbalanced', 'Avg LOB (%)', 'Operators', 'Capacity/Day', 'Target/Day', 'Achievement (%)'],
+      [
+        'Vendor',
+        'Total Lines',
+        'Balanced',
+        'Needs Improvement',
+        'Unbalanced',
+        'Avg LOB (%)',
+        'Operators',
+        'Capacity/Day',
+        'Target/Day',
+        'Achievement (%)',
+        'Auto Stations',
+        'Semi-Auto Stations',
+        'Manual Stations',
+        'Auto % (CT)',
+        'Semi-Auto % (CT)',
+        'Manual % (CT)',
+      ],
       rollup.map((r) => [
         r.vendor.code,
         r.totalLines,
@@ -274,6 +413,12 @@ export const GroupOverviewView: React.FC<GroupOverviewViewProps> = ({
         r.totalCap,
         r.totalTarget,
         r.achievement.toFixed(1),
+        r.automation.autoCount,
+        r.automation.semiAutoCount,
+        r.automation.manualCount,
+        r.automation.workContentAutoPercent.toFixed(1),
+        r.automation.workContentSemiPercent.toFixed(1),
+        r.automation.workContentManualPercent.toFixed(1),
       ])
     );
   };
@@ -382,6 +527,242 @@ export const GroupOverviewView: React.FC<GroupOverviewViewProps> = ({
               </div>
             ))}
           </div>
+        </div>
+      </div>
+
+      {/* Vendor Automation Rate Comparison */}
+      <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
+        <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900">
+              Tỉ lệ tự động hóa theo Vendor
+            </h3>
+            <p className="text-[11px] text-slate-500">
+              Tổng hợp tất cả các trạm và thời gian công việc (Standard CT) trên toàn bộ Line của từng Vendor.
+            </p>
+          </div>
+          <div className="flex items-center gap-3 text-[11px] text-slate-600">
+            <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-xs bg-blue-700" /> Auto</span>
+            <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-xs bg-amber-500" /> Semi-Auto</span>
+            <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-xs bg-slate-400" /> Manual</span>
+          </div>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600">
+                <th className="py-2.5 px-4">Vendor</th>
+                <th className="py-2.5 px-3 text-right">Số trạm (A / S / M)</th>
+                <th className="py-2.5 px-3 min-w-[200px]">Cơ cấu theo Work Content (CT)</th>
+                <th className="py-2.5 px-3 text-right">Auto % (CT)</th>
+                <th className="py-2.5 px-3 text-right">Semi % (CT)</th>
+                <th className="py-2.5 px-3 text-right">Manual % (CT)</th>
+                <th className="py-2.5 px-3 text-right">Quy đổi theo trạm</th>
+                <th className="py-2.5 px-4 text-right">Xuất Auto</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {rollup.map((r) => {
+                const vendorAutoRows = allWorkstationRows.filter(
+                  (w) => w.vendorId === r.vendor.id && w.automationMode === 'Auto'
+                );
+                return (
+                <tr key={r.vendor.id} className="hover:bg-slate-50">
+                  <td className="py-2.5 px-4 font-bold text-slate-900 whitespace-nowrap">
+                    {r.vendor.code}
+                    <span className="ml-1.5 text-[10px] font-normal text-slate-500">
+                      ({r.totalLines} line)
+                    </span>
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-700 whitespace-nowrap">
+                    <span className="text-blue-700 font-semibold">{r.automation.autoCount}</span>
+                    {' / '}
+                    <span className="text-amber-700 font-semibold">{r.automation.semiAutoCount}</span>
+                    {' / '}
+                    <span className="text-slate-600">{r.automation.manualCount}</span>
+                  </td>
+                  <td className="py-2.5 px-3">
+                    <div className="h-2.5 w-full rounded-full overflow-hidden bg-slate-200 flex">
+                      <div
+                        className="h-full bg-blue-700"
+                        style={{ width: `${r.automation.workContentAutoPercent}%` }}
+                      />
+                      <div
+                        className="h-full bg-amber-500"
+                        style={{ width: `${r.automation.workContentSemiPercent}%` }}
+                      />
+                      <div
+                        className="h-full bg-slate-400"
+                        style={{ width: `${r.automation.workContentManualPercent}%` }}
+                      />
+                    </div>
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono font-bold text-blue-700 tabular-nums">
+                    {r.automation.workContentAutoPercent.toFixed(1)}%
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono font-semibold text-amber-700 tabular-nums">
+                    {r.automation.workContentSemiPercent.toFixed(1)}%
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono text-slate-600 tabular-nums">
+                    {r.automation.workContentManualPercent.toFixed(1)}%
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono font-semibold text-[#0F766E] tabular-nums">
+                    {r.automation.weightedAutoPercent.toFixed(1)}%
+                  </td>
+                  <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                    <button
+                      type="button"
+                      disabled={vendorAutoRows.length === 0}
+                      onClick={() =>
+                        exportWorkstationRows(
+                          vendorAutoRows,
+                          `auto_workstations_${r.vendor.code.toLowerCase().replace(/\s+/g, '_')}.csv`
+                        )
+                      }
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded border border-blue-200 bg-blue-50 hover:bg-blue-100 text-[10px] font-semibold text-blue-800 disabled:opacity-40"
+                    >
+                      <Download className="w-3 h-3" /> CSV ({vendorAutoRows.length})
+                    </button>
+                  </td>
+                </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Detailed Workstation Automation Export List */}
+      <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
+        <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900">
+              Danh sách chi tiết Workstation ({filteredWorkstations.length})
+            </h3>
+            <p className="text-[11px] text-slate-500">
+              Lọc theo chế độ Auto / Semi-Auto / Manual, theo Vendor hoặc tìm theo tên máy để kiểm tra và xuất CSV.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={wsModeFilter}
+              onChange={(e) => setWsModeFilter(e.target.value as typeof wsModeFilter)}
+              className="text-xs font-semibold bg-white border border-slate-200 rounded-md px-2.5 py-1.5"
+            >
+              <option value="Auto">Chỉ Auto</option>
+              <option value="Auto+Semi">Auto + Semi-Auto</option>
+              <option value="Semi-Auto">Chỉ Semi-Auto</option>
+              <option value="Manual">Chỉ Manual</option>
+              <option value="ALL">Tất cả trạm</option>
+            </select>
+            <select
+              value={wsVendorFilter}
+              onChange={(e) => setWsVendorFilter(e.target.value)}
+              className="text-xs font-semibold bg-white border border-slate-200 rounded-md px-2.5 py-1.5"
+            >
+              <option value="ALL">Tất cả Vendor</option>
+              {vendors.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.code}
+                </option>
+              ))}
+            </select>
+            <input
+              type="text"
+              value={wsQuery}
+              onChange={(e) => setWsQuery(e.target.value)}
+              placeholder="Tìm trạm / tên máy..."
+              className="text-xs bg-white border border-slate-200 rounded-md px-2.5 py-1.5 w-40"
+            />
+            <button
+              type="button"
+              disabled={filteredWorkstations.length === 0}
+              onClick={() => {
+                const modeTag = wsModeFilter.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+                exportWorkstationRows(
+                  filteredWorkstations,
+                  `vendor360_workstations_${modeTag}.csv`
+                );
+              }}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold disabled:opacity-40 whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" /> Xuất chi tiết CSV ({filteredWorkstations.length})
+            </button>
+          </div>
+        </div>
+        <div className="overflow-x-auto max-h-[340px] overflow-y-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead className="sticky top-0 bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600">
+              <tr>
+                <th className="py-2 px-4">Vendor / Line</th>
+                <th className="py-2 px-3">Workstation</th>
+                <th className="py-2 px-2">Chế độ</th>
+                <th className="py-2 px-3">Thiết bị / Loại máy</th>
+                <th className="py-2 px-2 text-right">SL máy</th>
+                <th className="py-2 px-2 text-right">OP</th>
+                <th className="py-2 px-2 text-right">Work CT</th>
+                <th className="py-2 px-2 text-right">Eff CT</th>
+                <th className="py-2 px-3 text-right">Nguồn</th>
+                <th className="py-2 px-4 text-right">Hành động</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filteredWorkstations.slice(0, 80).map((w) => (
+                <tr key={`${w.lineId}-${w.stationCode}`} className="hover:bg-slate-50">
+                  <td className="py-2 px-4 font-semibold text-slate-900 whitespace-nowrap">
+                    {w.vendorCode} · <span className="font-mono text-slate-600">{w.lineCode}</span>
+                  </td>
+                  <td className="py-2 px-3 whitespace-nowrap">
+                    <span className="font-mono font-bold text-slate-800 mr-1.5">{w.stationCode}</span>
+                    <span className="text-slate-700">{w.stationName}</span>
+                  </td>
+                  <td className="py-2 px-2 whitespace-nowrap">
+                    <span
+                      className={`text-[11px] font-bold ${
+                        w.automationMode === 'Auto'
+                          ? 'text-blue-700'
+                          : w.automationMode === 'Semi-Auto'
+                          ? 'text-amber-700'
+                          : 'text-slate-600'
+                      }`}
+                    >
+                      {w.automationMode}
+                    </span>
+                  </td>
+                  <td className="py-2 px-3 text-slate-700">
+                    <div className="font-medium text-slate-800">{w.machineName}</div>
+                    <div className="text-[10px] text-slate-500">{w.machineCode} · {w.machineType}</div>
+                  </td>
+                  <td className="py-2 px-2 text-right font-mono tabular-nums">{w.machineQty}</td>
+                  <td className="py-2 px-2 text-right font-mono tabular-nums">{w.operatorCount}</td>
+                  <td className="py-2 px-2 text-right font-mono tabular-nums">{w.workContent.toFixed(1)}s</td>
+                  <td className="py-2 px-2 text-right font-mono font-semibold tabular-nums">{w.effectiveCT.toFixed(1)}s</td>
+                  <td className="py-2 px-3 text-right text-[10px] text-slate-500 whitespace-nowrap">{w.source}</td>
+                  <td className="py-2 px-4 text-right whitespace-nowrap">
+                    <button
+                      type="button"
+                      onClick={() => onInspectLine(w.lineId, 'config')}
+                      className="text-xs font-semibold text-[#0F766E] hover:underline"
+                    >
+                      Sửa trạm
+                    </button>
+                  </td>
+                </tr>
+              ))}
+              {filteredWorkstations.length === 0 && (
+                <tr>
+                  <td colSpan={10} className="py-8 text-center text-xs text-slate-500">
+                    Không tìm thấy workstation phù hợp với bộ lọc hiện tại.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+          {filteredWorkstations.length > 80 && (
+            <div className="px-4 py-2 bg-slate-50 border-t border-slate-100 text-[11px] text-slate-500 text-center">
+              Đang hiển thị 80 / {filteredWorkstations.length} trạm. Bấm <strong>Xuất chi tiết CSV</strong> để tải đầy đủ toàn bộ danh sách.
+            </div>
+          )}
         </div>
       </div>
 

@@ -12,7 +12,7 @@ import {
   ProductionLine,
   Vendor,
 } from '../types/ie';
-import { calculateLineMetrics } from '../utils/ieCalculations';
+import { aggregateAutomationStats, calculateLineMetrics } from '../utils/ieCalculations';
 
 export type LobHealthStatus = 'balanced' | 'warning' | 'unbalanced';
 
@@ -82,6 +82,8 @@ export const LobMatrixView: React.FC<LobMatrixViewProps> = ({
       else if (entry.health === 'warning') warning += 1;
       else unbalanced += 1;
     }
+    const allMetrics = lines.map((l) => lineMetricMap.get(l.id)!.metrics);
+    const autoSummary = aggregateAutomationStats(allMetrics);
     return {
       total,
       balanced,
@@ -91,6 +93,7 @@ export const LobMatrixView: React.FC<LobMatrixViewProps> = ({
       balancedPct: total > 0 ? (balanced / total) * 100 : 0,
       warningPct: total > 0 ? (warning / total) * 100 : 0,
       unbalancedPct: total > 0 ? (unbalanced / total) * 100 : 0,
+      autoSummary,
     };
   }, [lines, lineMetricMap]);
 
@@ -269,6 +272,8 @@ export const LobMatrixView: React.FC<LobMatrixViewProps> = ({
                     0
                   ) / vLines.length
                 : 0;
+            const vMetrics = vLines.map((l) => lineMetricMap.get(l.id)!.metrics);
+            const vAuto = aggregateAutomationStats(vMetrics);
             const accent = ACCENT_CYCLE[vIdx % ACCENT_CYCLE.length];
             const gaugeColor =
               avgLob >= 84 ? '#0F766E' : avgLob >= 77 ? '#D97706' : '#B91C1C';
@@ -315,6 +320,23 @@ export const LobMatrixView: React.FC<LobMatrixViewProps> = ({
                     <rect x="174" y="14" width="28" height="14" rx="1" fill="#CBD5E1" />
                     <rect x="180" y="18" width="16" height="10" fill="#94A3B8" opacity="0.5" />
                   </svg>
+                </div>
+
+                {/* Vendor Automation Ratio Strip */}
+                <div className="px-3 py-1.5 bg-white border-b border-slate-100 space-y-1">
+                  <div className="flex items-center justify-between text-[10px] font-mono tabular-nums">
+                    <span className="font-sans font-semibold text-slate-600">Tự động hóa</span>
+                    <span className="text-slate-700">
+                      <strong className="text-blue-700">{vAuto.workContentAutoPercent}%</strong> A ·{' '}
+                      <strong className="text-amber-700">{vAuto.workContentSemiPercent}%</strong> S ·{' '}
+                      <strong className="text-slate-500">{vAuto.workContentManualPercent}%</strong> M
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full rounded-full overflow-hidden bg-slate-200 flex" title={`${vAuto.autoCount} Auto / ${vAuto.semiAutoCount} Semi / ${vAuto.manualCount} Manual (${vAuto.totalStations} trạm)`}>
+                    <div className="h-full bg-blue-700" style={{ width: `${vAuto.workContentAutoPercent}%` }} />
+                    <div className="h-full bg-amber-500" style={{ width: `${vAuto.workContentSemiPercent}%` }} />
+                    <div className="h-full bg-slate-400" style={{ width: `${vAuto.workContentManualPercent}%` }} />
+                  </div>
                 </div>
 
                 {/* All 10 Lines Table */}
@@ -401,6 +423,17 @@ export const LobMatrixView: React.FC<LobMatrixViewProps> = ({
                 <p className="text-[11px] text-slate-500 leading-snug max-w-[170px] mx-auto">
                   Quản lý tập trung & so sánh hiệu suất cân bằng chuyền.
                 </p>
+                <div className="pt-2 w-full space-y-1">
+                  <p className="text-[10px] font-mono text-slate-600 tabular-nums">
+                    Toàn hệ thống: <strong className="text-blue-700">{globalStats.autoSummary.workContentAutoPercent}%</strong> Auto ·{' '}
+                    <strong className="text-amber-700">{globalStats.autoSummary.workContentSemiPercent}%</strong> Semi
+                  </p>
+                  <div className="h-1.5 w-full rounded-full overflow-hidden bg-slate-200 flex">
+                    <div className="h-full bg-blue-700" style={{ width: `${globalStats.autoSummary.workContentAutoPercent}%` }} />
+                    <div className="h-full bg-amber-500" style={{ width: `${globalStats.autoSummary.workContentSemiPercent}%` }} />
+                    <div className="h-full bg-slate-400" style={{ width: `${globalStats.autoSummary.workContentManualPercent}%` }} />
+                  </div>
+                </div>
               </div>
 
               {/* Mini Rising Chart Graphic */}
@@ -540,6 +573,64 @@ export const LobMatrixView: React.FC<LobMatrixViewProps> = ({
                   <div className="mt-2 pt-1.5 border-t border-dashed border-slate-300 text-center text-[10px] font-mono font-semibold text-slate-600 tabular-nums">
                     ← Takt Time: {activeEntry.metrics.taktTime.toFixed(1)} giây · LOB: {activeEntry.metrics.lobEfficiency.toFixed(1)}% →
                   </div>
+                </div>
+              </div>
+
+              {/* Automation Ratio Breakdown */}
+              <div className="rounded-md border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-900">
+                    Tỉ lệ tự động hóa Line
+                  </span>
+                  <span className="text-[10px] font-mono font-semibold text-slate-600 tabular-nums">
+                    {activeEntry.metrics.automationStats.autoCount} Auto ·{' '}
+                    {activeEntry.metrics.automationStats.semiAutoCount} Semi ·{' '}
+                    {activeEntry.metrics.automationStats.manualCount} Manual
+                  </span>
+                </div>
+                <div className="h-2 w-full rounded-full overflow-hidden bg-slate-200 flex">
+                  <div
+                    className="h-full bg-blue-700"
+                    style={{
+                      width: `${activeEntry.metrics.automationStats.workContentAutoPercent}%`,
+                    }}
+                  />
+                  <div
+                    className="h-full bg-amber-500"
+                    style={{
+                      width: `${activeEntry.metrics.automationStats.workContentSemiPercent}%`,
+                    }}
+                  />
+                  <div
+                    className="h-full bg-slate-400"
+                    style={{
+                      width: `${activeEntry.metrics.automationStats.workContentManualPercent}%`,
+                    }}
+                  />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] font-mono tabular-nums text-slate-600">
+                  <span>
+                    Theo trạm:{' '}
+                    <strong className="text-blue-700">
+                      {activeEntry.metrics.automationStats.stationAutoPercent}%
+                    </strong>{' '}
+                    Auto ·{' '}
+                    <strong className="text-amber-700">
+                      {activeEntry.metrics.automationStats.stationSemiPercent}%
+                    </strong>{' '}
+                    Semi
+                  </span>
+                  <span>
+                    Theo CT:{' '}
+                    <strong className="text-blue-700">
+                      {activeEntry.metrics.automationStats.workContentAutoPercent}%
+                    </strong>{' '}
+                    Auto ·{' '}
+                    <strong className="text-amber-700">
+                      {activeEntry.metrics.automationStats.workContentSemiPercent}%
+                    </strong>{' '}
+                    Semi
+                  </span>
                 </div>
               </div>
 
